@@ -117,7 +117,7 @@
     ]
   },
   "otp": {
-    "_comment": "Login por telefone (código de uso único). \"enabled\": false desliga (padrão true) — o botão some e /api/auth/otp/* responde 404. providers = cadeia de envio em ordem (fallback). \"log\" só imprime o JSON no log do servidor e NÃO habilita em produção — sem um provedor real o botão 'Entrar com telefone' some. Provedor real = registerOtpProvider() no core. Ver kizuna-core/docs/comecando/login-social-telefone.md.",
+    "_comment": "Login por telefone (código de uso único). \"enabled\": false desliga (padrão true) — o botão some e /api/auth/otp/* responde 404. providers = cadeia de envio em ordem (fallback). \"log\" só imprime o JSON no log do servidor e NÃO habilita em produção — sem um provedor real o botão 'Entrar com telefone' some. Canais embutidos: \"twilio-whatsapp\" e \"twilio-sms\" (entram só com as variáveis TWILIO_*; sem elas saem da cadeia) — ex.: [\"twilio-whatsapp\", \"log\"]. Motor próprio = registerPhoneChannel(). Ver kizuna-core/docs/servicos/canais-celular.md. Ver kizuna-core/docs/comecando/login-social-telefone.md.",
     "enabled": true,
     "providers": [
       "log"

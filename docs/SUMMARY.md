@@ -37,6 +37,7 @@
   * [Storage & imagens](servicos/storage.md)
   * [E-mail](servicos/email.md)
   * [IA](servicos/ai.md)
+  * [Canais de celular (WhatsApp/SMS)](servicos/canais-celular.md)
 
 ## Plugins
 

@@ -42,6 +42,28 @@ export {
 } from './otp-handlers';
 export { registerOtpProvider, isPhoneLoginEnabled, logOtpProvider } from './otp/registry';
 export {
+  registerPhoneChannel,
+  getPhoneChannel,
+  resolvePhoneChannels,
+  sendMessageWithFallback,
+} from './channel/registry';
+export { logChannel } from './channel/log';
+export {
+  createTwilioChannel,
+  twilioWhatsAppChannel,
+  twilioSmsChannel,
+  TWILIO_ENV,
+  type TwilioChannelOptions,
+  type TwilioTransport,
+} from './channel/twilio';
+export type {
+  PhoneChannel,
+  ChannelCapability,
+  ChannelMessage,
+  ChannelMessageInput,
+  ChannelSendResult,
+} from './channel/types';
+export {
   createSetPasswordHandler,
   MIN_PASSWORD_LENGTH,
   type SetPasswordRequestBody,

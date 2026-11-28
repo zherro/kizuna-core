@@ -153,7 +153,12 @@ a materializa num projeto e mantém projeto ↔ core alinhados. Ver **`docs/come
   `createOtpRequestHandler`, `createOtpVerifyHandler`, `registerOtpProvider`,
   `isPhoneLoginEnabled`, `logOtpProvider`, `normalizeBrMobile`, `maskPhone`, `OtpProvider`,
   `OtpPayload`, `OtpSendResult`, `OtpConfig`, `OtpPurpose` (login por telefone — `sql/0114`;
-  propósito `signup` — `sql/0121`), `createSetPasswordHandler`, `MIN_PASSWORD_LENGTH`,
+  propósito `signup` — `sql/0121`), `registerPhoneChannel`, `getPhoneChannel`,
+  `resolvePhoneChannels`, `sendMessageWithFallback`, `logChannel`, `createTwilioChannel`,
+  `twilioWhatsAppChannel`, `twilioSmsChannel`, `TWILIO_ENV`, `PhoneChannel`, `ChannelMessage`,
+  `ChannelMessageInput`, `ChannelSendResult`, `ChannelCapability` (canais de celular: código e
+  avisos por WhatsApp/SMS, motores `log`/`twilio-*` por nome na config —
+  `docs/servicos/canais-celular.md`), `createSetPasswordHandler`, `MIN_PASSWORD_LENGTH`,
   `SetPasswordRequestBody` (criar/trocar senha da conta logada — `sql/0121`),
   `issueSessionFromLoginResult`, `IssuedSession` (abre sessão a partir do jsonb de
   `fun_auth__build_login_result` — cadastro próprio do projeto),

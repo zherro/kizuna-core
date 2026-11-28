@@ -152,27 +152,24 @@ para o log.
 
 ### Plugar um provedor real
 
-O **texto da mensagem não fica no código**. Ele mora no gateway do provedor: template de
-autenticação aprovado na Meta, template da Zenvia ou da Twilio. O adaptador só repassa os dados:
+O core já traz a Twilio. Coloque o nome na cadeia e preencha as variáveis de ambiente:
 
-```ts
-// ex.: src/lib/server/otp-whatsapp.ts no projeto
-import { registerOtpProvider, type OtpProvider } from '@kizuna/core/server';
-
-const whatsapp: OtpProvider = {
-  name: 'meta-whatsapp',
-  async send({ phone, code, expiresInSec, locale }) {
-    // POST no gateway com o template de autenticação + variáveis {code}
-    const res = await fetch('https://graph.facebook.com/...', { /* ... */ });
-    return { ok: res.ok, provider: 'meta-whatsapp' };
-  },
-};
-
-registerOtpProvider(whatsapp);
+```json
+"otp": { "providers": ["twilio-whatsapp", "twilio-sms", "log"] }
 ```
 
-Importe esse módulo nas rotas `otp/request` e `providers`, e coloque o nome na config:
-`"providers": ["meta-whatsapp", "zenvia-sms"]`.
+Canal sem as variáveis sai da cadeia sozinho. Em dev, sem Twilio, o código continua indo para o
+`log`. Em produção, sem Twilio, o botão do celular some. As variáveis, o modelo de autenticação
+do WhatsApp, o motivo de não usar o Twilio Verify e o **contrato para plugar a API própria** estão
+em [Canais de celular](../servicos/canais-celular.md).
+
+O **texto da mensagem não fica no código**. Ele mora no gateway do provedor: o modelo de
+autenticação aprovado na Meta. O canal só repassa o código.
+
+Outro motor: implemente `PhoneChannel` (`src/server/channel/types.ts`) e registre com
+`registerPhoneChannel()`. O caminho antigo, `registerOtpProvider()` com um `OtpProvider`, continua
+valendo só para o código. Nos dois casos, registre num módulo que todas as rotas `otp/*` e
+`providers` importam.
 
 ### Regras do fluxo
 

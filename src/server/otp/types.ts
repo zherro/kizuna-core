@@ -22,20 +22,24 @@ export type OtpPayload = {
 export type OtpSendResult = { ok: boolean; provider: string; messageId?: string; error?: string };
 
 /**
- * Porta de envio de código. Provedor real (WhatsApp Cloud API, Zenvia, Twilio...) = novo arquivo
- * que implementa isto + `registerOtpProvider()` + nome em `otp.providers` do kizuna.config.json.
+ * Porta de envio de código. Os canais de celular do core (`channel/registry.ts`: `log`,
+ * `twilio-whatsapp`, `twilio-sms`) já servem de provedor só pelo nome em `otp.providers`. Motor
+ * novo: implemente `PhoneChannel` (`channel/types.ts`) e `registerPhoneChannel()` — ou, só para
+ * código, isto + `registerOtpProvider()`. Contrato: `docs/servicos/canais-celular.md`.
  */
 export interface OtpProvider {
   /** Nome usado em `otp.providers`. */
   name: string;
   /** true só para adaptadores de desenvolvimento — em produção eles não habilitam o login. */
   devOnly?: boolean;
+  /** false = sem credencial agora: sai da cadeia (e o botão do celular some se não sobrar nada). */
+  isAvailable?(): boolean;
   send(payload: OtpPayload): Promise<OtpSendResult>;
 }
 
 /** Bloco `otp` do kizuna.config.json. */
 export type OtpConfig = {
-  /** Ordem = cadeia de fallback. Ex.: ["meta-whatsapp", "zenvia-sms"]. */
+  /** Ordem = cadeia de fallback. Ex.: ["twilio-whatsapp", "twilio-sms", "log"]. */
   providers?: string[];
   /** false desliga o login por telefone mesmo com provedor configurado. Padrão true. */
   enabled?: boolean;

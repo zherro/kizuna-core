@@ -1,20 +1,50 @@
+import { getPhoneChannel } from '../channel/registry';
+import { logChannel } from '../channel/log';
+import type { PhoneChannel } from '../channel/types';
 import type { OtpConfig, OtpPayload, OtpProvider, OtpSendResult } from './types';
 
 /** Adaptador de desenvolvimento: só imprime o JSON que um provedor real receberia. */
 export const logOtpProvider: OtpProvider = {
   name: 'log',
   devOnly: true,
-  async send(payload: OtpPayload): Promise<OtpSendResult> {
-    console.info('[auth.otp] log_provider', JSON.stringify(payload));
-    return { ok: true, provider: 'log' };
-  },
+  send: (payload: OtpPayload) => logChannel.sendCode(payload),
 };
 
+/**
+ * Provedores registrados à mão (`registerOtpProvider`, caminho antigo). Os nomes da config são
+ * procurados aqui primeiro e depois nos canais de celular (`channel/registry.ts`: `log`,
+ * `twilio-whatsapp`, `twilio-sms`, ou um `registerPhoneChannel`).
+ */
 const REGISTRY = new Map<string, OtpProvider>([[logOtpProvider.name, logOtpProvider]]);
 
 /** Registra um provedor real (chamar uma vez, ex.: no módulo da rota do projeto). */
 export function registerOtpProvider(provider: OtpProvider): void {
   REGISTRY.set(provider.name, provider);
+}
+
+/** Um canal de celular visto como provedor de OTP (só entra se tiver credencial para código). */
+function otpProviderFromChannel(channel: PhoneChannel): OtpProvider {
+  return {
+    name: channel.name,
+    devOnly: channel.devOnly,
+    isAvailable: () => channel.isConfigured('code'),
+    send: (payload) => channel.sendCode(payload),
+  };
+}
+
+function lookupOtpProvider(name: string): OtpProvider | undefined {
+  const own = REGISTRY.get(name);
+  if (own) return own;
+  const channel = getPhoneChannel(name);
+  return channel ? otpProviderFromChannel(channel) : undefined;
+}
+
+function available(p: OtpProvider): boolean {
+  try {
+    return p.isAvailable ? p.isAvailable() : true;
+  } catch {
+    return false;
+  }
 }
 
 export const OTP_DEFAULTS = {
@@ -41,7 +71,8 @@ export function resolveOtpConfig(config: OtpConfig | undefined) {
 }
 
 /**
- * Provedores utilizáveis, na ordem da config. Nomes desconhecidos são ignorados; adaptadores
+ * Provedores utilizáveis, na ordem da config. Nomes desconhecidos são ignorados, e também os sem
+ * credencial (`isAvailable` falso: ex. `twilio-whatsapp` sem as variáveis `TWILIO_*`); adaptadores
  * `devOnly` ficam de fora em produção — então só `["log"]` em produção = telefone desligado.
  */
 export function resolveOtpChain(
@@ -50,8 +81,8 @@ export function resolveOtpChain(
 ): OtpProvider[] {
   if (config?.enabled === false) return [];
   return resolveOtpConfig(config)
-    .providers.map((name) => REGISTRY.get(name))
-    .filter((p): p is OtpProvider => Boolean(p) && !(isProduction && p!.devOnly));
+    .providers.map(lookupOtpProvider)
+    .filter((p): p is OtpProvider => Boolean(p) && !(isProduction && p!.devOnly) && available(p!));
 }
 
 export function isPhoneLoginEnabled(config: OtpConfig | undefined): boolean {
