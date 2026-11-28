@@ -28,6 +28,13 @@ type RegisterFormProps = {
   onSwitchToLogin?: () => void;
   /** Link to the terms-of-use page shown next to the accept checkbox. */
   termsHref?: string;
+  /**
+   * Mostra (e exige) o checkbox "Eu li e aceito os termos de uso". Padrão `true` (como sempre
+   * foi). `false`: o formulário fica sem checkbox e não manda `acceptTerms` — para o app que
+   * colhe o aceite em outro passo (ex.: depois do cadastro). Combine com
+   * `createRegisterHandler(rpc, { requireTerms: false })` no servidor.
+   */
+  requireTerms?: boolean;
   /** Título/descrição do cartão. Padrão: "Registre-se" / "Crie sua conta para comecar.". */
   title?: string;
   description?: string;
@@ -41,6 +48,7 @@ export function RegisterForm({
   loginHref = '/login',
   onSwitchToLogin,
   termsHref = '/termos',
+  requireTerms = true,
   title = 'Registre-se',
   description = 'Crie sua conta para comecar.',
   soft = false,
@@ -70,7 +78,9 @@ export function RegisterForm({
       confirmPassword: Yup.string()
         .oneOf([Yup.ref('password')], 'As senhas nao conferem.')
         .required('Confirme sua senha.'),
-      acceptTerms: Yup.boolean().oneOf([true], 'Você precisa aceitar os termos para continuar.'),
+      acceptTerms: requireTerms
+        ? Yup.boolean().oneOf([true], 'Você precisa aceitar os termos para continuar.')
+        : Yup.boolean(),
     }),
     onSubmit: async (values, { setError, setSuccess }) => {
       try {
@@ -81,7 +91,7 @@ export function RegisterForm({
             name: values.name,
             email: values.email,
             password: values.password,
-            acceptTerms: values.acceptTerms,
+            ...(requireTerms ? { acceptTerms: values.acceptTerms } : {}),
             captchaToken,
           }),
         });
@@ -198,28 +208,35 @@ export function RegisterForm({
                 ) : null}
               </div>
 
-              <div className="flex items-start gap-2 rounded-md border border-border bg-muted/30 p-3">
-                <input
-                  id="accept-terms"
-                  name="acceptTerms"
-                  type="checkbox"
-                  checked={formik.values.acceptTerms}
-                  onChange={formik.handleChange}
-                  onBlur={formik.handleBlur}
-                  className="mt-1 h-4 w-4 rounded border-input accent-[var(--primary)]"
-                />
-                <Label htmlFor="accept-terms" className="text-sm leading-6 text-muted-foreground">
-                  Eu li e aceito os{' '}
-                  <Link href={termsHref} className="font-medium text-primary hover:underline">
-                    termos de uso
-                  </Link>
-                  .
-                </Label>
-              </div>
-              {formik.touched.acceptTerms && formik.errors.acceptTerms ? (
-                <p className="text-xs text-red-600 dark:text-red-300">
-                  {formik.errors.acceptTerms}
-                </p>
+              {requireTerms ? (
+                <>
+                  <div className="flex items-start gap-2 rounded-md border border-border bg-muted/30 p-3">
+                    <input
+                      id="accept-terms"
+                      name="acceptTerms"
+                      type="checkbox"
+                      checked={formik.values.acceptTerms}
+                      onChange={formik.handleChange}
+                      onBlur={formik.handleBlur}
+                      className="mt-1 h-4 w-4 rounded border-input accent-[var(--primary)]"
+                    />
+                    <Label
+                      htmlFor="accept-terms"
+                      className="text-sm leading-6 text-muted-foreground"
+                    >
+                      Eu li e aceito os{' '}
+                      <Link href={termsHref} className="font-medium text-primary hover:underline">
+                        termos de uso
+                      </Link>
+                      .
+                    </Label>
+                  </div>
+                  {formik.touched.acceptTerms && formik.errors.acceptTerms ? (
+                    <p className="text-xs text-red-600 dark:text-red-300">
+                      {formik.errors.acceptTerms}
+                    </p>
+                  ) : null}
+                </>
               ) : null}
 
               {form.error ? (

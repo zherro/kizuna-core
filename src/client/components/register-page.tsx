@@ -19,6 +19,8 @@ interface RegisterPageProps {
   loginHref?: string | null;
   /** Link to the terms-of-use page shown next to the accept checkbox. */
   termsHref?: string;
+  /** Mostra e exige o checkbox dos termos (padrão `true`). Ver `RegisterForm`. */
+  requireTerms?: boolean;
   /** Textos do cartão e visual "soft" — repassados ao `RegisterForm`. */
   title?: string;
   description?: string;

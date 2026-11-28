@@ -51,6 +51,18 @@ type LoginFormProps = {
    * campo continua `type="email"`.
    */
   loginIdentifier?: LoginIdentifier;
+  /**
+   * `true` (padrão): botões sociais ("Continuar com Google"), "Entrar com telefone" e o separador
+   * "ou" acima do formulário. `false`: só e-mail e senha — para quem já oferece essas opções numa
+   * tela própria (ex.: uma entrada única com "Continuar com celular / Google / e-mail").
+   */
+  social?: boolean;
+  /**
+   * `true` (padrão): o formulário vem dentro de um `Card` com título e descrição. `false`: só os
+   * campos, para a tela de quem chama dar a moldura e o título; nesse modo campos e botão têm
+   * tamanho de toque (48 px, texto de 16 px — sem o zoom do iPhone em input < 16 px).
+   */
+  card?: boolean;
 };
 
 export type LoginIdentifier = {
@@ -84,6 +96,8 @@ export function LoginForm({
   registerAs = 'link',
   soft = false,
   loginIdentifier,
+  social = true,
+  card = true,
 }: LoginFormProps) {
   const { setUser } = useAuth();
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
@@ -102,7 +116,7 @@ export function LoginForm({
             .test('login-identifier', loginIdentifier.invalidMessage, (v) =>
               isValidLoginIdentifier(v ?? '', loginIdentifier)
             )
-        : Yup.string().email('Informe um email valido.').required('Informe o email.'),
+        : Yup.string().email('Informe um e-mail válido.').required('Informe o e-mail.'),
       password: Yup.string()
         .min(6, 'A senha precisa ter ao menos 6 caracteres.')
         .required('Informe a senha.'),
@@ -118,7 +132,7 @@ export function LoginForm({
         const data = (await response.json()) as LoginResponse;
 
         if (!response.ok) {
-          setError(data.message || 'Nao foi possivel autenticar.');
+          setError(data.message || 'Não foi possível entrar.');
           setCaptchaToken(null);
           setCaptchaKey((k) => k + 1);
           return;
@@ -130,13 +144,154 @@ export function LoginForm({
         }
         setSuccess(data.message || 'Login realizado com sucesso.');
       } catch {
-        setError('Erro de conexao com o servidor.');
+        setError('Erro de conexão com o servidor.');
         setCaptchaToken(null);
         setCaptchaKey((k) => k + 1);
       }
     },
   });
   const { formik } = form;
+  // Sem cartão, quem chama dá a moldura: campos e botão em tamanho de toque (48 px, 16 px).
+  const touch = !card;
+
+  const body = usePhone ? (
+    <PhoneLoginForm onSuccess={onSuccess} onBack={() => setUsePhone(false)} />
+  ) : (
+    <>
+      {social ? <SocialLoginButtons large={soft} onPhoneLogin={() => setUsePhone(true)} /> : null}
+      <form onSubmit={form.handleSubmit} className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="email" className={touch ? 'block text-[0.9375rem]' : undefined}>
+            {loginIdentifier?.label ?? 'E-mail'}
+          </Label>
+          <Input
+            id="email"
+            name="email"
+            type={loginIdentifier ? 'text' : 'email'}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            value={formik.values.email}
+            onChange={formik.handleChange}
+            onBlur={formik.handleBlur}
+            placeholder={loginIdentifier?.placeholder ?? 'seuemail@exemplo.com'}
+            className={touch ? 'h-12 text-base' : undefined}
+          />
+          {formik.touched.email && formik.errors.email ? (
+            <p className={cn(touch ? 'text-sm' : 'text-xs', 'text-red-600 dark:text-red-300')}>
+              {formik.errors.email}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="password" className={touch ? 'text-[0.9375rem]' : undefined}>
+              Senha
+            </Label>
+            {forgotPasswordHref ? (
+              <Link
+                href={forgotPasswordHref}
+                className={cn(
+                  'font-medium text-primary hover:underline',
+                  touch ? '-my-3 inline-flex min-h-11 items-center text-[0.9375rem]' : 'text-xs'
+                )}
+              >
+                Esqueci minha senha
+              </Link>
+            ) : null}
+          </div>
+          <PasswordInput
+            id="password"
+            name="password"
+            required
+            minLength={6}
+            value={formik.values.password}
+            onChange={formik.handleChange}
+            onBlur={formik.handleBlur}
+            placeholder="Sua senha"
+            className={touch ? 'h-12 text-base' : undefined}
+          />
+          {formik.touched.password && formik.errors.password ? (
+            <p className={cn(touch ? 'text-sm' : 'text-xs', 'text-red-600 dark:text-red-300')}>
+              {formik.errors.password}
+            </p>
+          ) : null}
+        </div>
+
+        {form.error ? (
+          <p className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300">
+            {form.error}
+          </p>
+        ) : null}
+
+        {form.success ? (
+          <p className="rounded-md border border-border bg-primary/10 px-3 py-2 text-sm text-foreground">
+            {form.success}
+          </p>
+        ) : null}
+
+        <TurnstileWidget key={captchaKey} onToken={setCaptchaToken} />
+
+        <Button
+          type="submit"
+          className={cn('w-full', touch && 'h-12 text-base')}
+          disabled={form.submitting || (captchaRequired && !captchaToken)}
+        >
+          {form.submitting ? 'Entrando…' : 'Entrar'}
+        </Button>
+
+        {registerAs === 'button' && (onSwitchToRegister || registerHref) ? (
+          <div className="space-y-2 border-t border-border pt-4 text-center">
+            <p className="text-sm text-muted-foreground">Ainda não tem conta?</p>
+            {onSwitchToRegister ? (
+              <button
+                type="button"
+                onClick={onSwitchToRegister}
+                className={cn(
+                  buttonVariants({ variant: 'outline', size: 'lg' }),
+                  CREATE_ACCOUNT_CLASS
+                )}
+              >
+                Criar conta
+              </button>
+            ) : (
+              <Link
+                href={registerHref as string}
+                className={cn(
+                  buttonVariants({ variant: 'outline', size: 'lg' }),
+                  CREATE_ACCOUNT_CLASS
+                )}
+              >
+                Criar conta
+              </Link>
+            )}
+          </div>
+        ) : onSwitchToRegister ? (
+          <p className="text-center text-sm text-muted-foreground">
+            Ainda não tem conta?{' '}
+            <button
+              type="button"
+              onClick={onSwitchToRegister}
+              className="font-medium text-primary hover:underline"
+            >
+              Registre-se
+            </button>
+          </p>
+        ) : registerHref ? (
+          <p className="text-center text-sm text-muted-foreground">
+            Ainda não tem conta?{' '}
+            <Link href={registerHref} className="font-medium text-primary hover:underline">
+              Registre-se
+            </Link>
+          </p>
+        ) : null}
+      </form>
+    </>
+  );
+
+  if (!card) return <div className="space-y-4">{body}</div>;
 
   return (
     <Card
@@ -150,131 +305,7 @@ export function LoginForm({
         <CardTitle className={soft ? 'font-display text-2xl' : undefined}>{title}</CardTitle>
         <CardDescription className={soft ? 'text-base' : undefined}>{description}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {usePhone ? (
-          <PhoneLoginForm onSuccess={onSuccess} onBack={() => setUsePhone(false)} />
-        ) : (
-          <>
-            <SocialLoginButtons large={soft} onPhoneLogin={() => setUsePhone(true)} />
-            <form onSubmit={form.handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="email">{loginIdentifier?.label ?? 'Email'}</Label>
-                <Input
-                  id="email"
-                  name="email"
-                  type={loginIdentifier ? 'text' : 'email'}
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  required
-                  value={formik.values.email}
-                  onChange={formik.handleChange}
-                  onBlur={formik.handleBlur}
-                  placeholder={loginIdentifier?.placeholder ?? 'seuemail@exemplo.com'}
-                />
-                {formik.touched.email && formik.errors.email ? (
-                  <p className="text-xs text-red-600 dark:text-red-300">{formik.errors.email}</p>
-                ) : null}
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password">Senha</Label>
-                  {forgotPasswordHref ? (
-                    <Link
-                      href={forgotPasswordHref}
-                      className="text-xs font-medium text-primary hover:underline"
-                    >
-                      Esqueci minha senha
-                    </Link>
-                  ) : null}
-                </div>
-                <PasswordInput
-                  id="password"
-                  name="password"
-                  required
-                  minLength={6}
-                  value={formik.values.password}
-                  onChange={formik.handleChange}
-                  onBlur={formik.handleBlur}
-                  placeholder="Sua senha"
-                />
-                {formik.touched.password && formik.errors.password ? (
-                  <p className="text-xs text-red-600 dark:text-red-300">{formik.errors.password}</p>
-                ) : null}
-              </div>
-
-              {form.error ? (
-                <p className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300">
-                  {form.error}
-                </p>
-              ) : null}
-
-              {form.success ? (
-                <p className="rounded-md border border-border bg-primary/10 px-3 py-2 text-sm text-foreground">
-                  {form.success}
-                </p>
-              ) : null}
-
-              <TurnstileWidget key={captchaKey} onToken={setCaptchaToken} />
-
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={form.submitting || (captchaRequired && !captchaToken)}
-              >
-                {form.submitting ? 'Entrando...' : 'Entrar'}
-              </Button>
-
-              {registerAs === 'button' && (onSwitchToRegister || registerHref) ? (
-                <div className="space-y-2 border-t border-border pt-4 text-center">
-                  <p className="text-sm text-muted-foreground">Ainda não tem conta?</p>
-                  {onSwitchToRegister ? (
-                    <button
-                      type="button"
-                      onClick={onSwitchToRegister}
-                      className={cn(
-                        buttonVariants({ variant: 'outline', size: 'lg' }),
-                        CREATE_ACCOUNT_CLASS
-                      )}
-                    >
-                      Criar conta
-                    </button>
-                  ) : (
-                    <Link
-                      href={registerHref as string}
-                      className={cn(
-                        buttonVariants({ variant: 'outline', size: 'lg' }),
-                        CREATE_ACCOUNT_CLASS
-                      )}
-                    >
-                      Criar conta
-                    </Link>
-                  )}
-                </div>
-              ) : onSwitchToRegister ? (
-                <p className="text-center text-sm text-muted-foreground">
-                  Ainda nao tem conta?{' '}
-                  <button
-                    type="button"
-                    onClick={onSwitchToRegister}
-                    className="font-medium text-primary hover:underline"
-                  >
-                    Registre-se
-                  </button>
-                </p>
-              ) : registerHref ? (
-                <p className="text-center text-sm text-muted-foreground">
-                  Ainda nao tem conta?{' '}
-                  <Link href={registerHref} className="font-medium text-primary hover:underline">
-                    Registre-se
-                  </Link>
-                </p>
-              ) : null}
-            </form>
-          </>
-        )}
-      </CardContent>
+      <CardContent className="space-y-4">{body}</CardContent>
     </Card>
   );
 }

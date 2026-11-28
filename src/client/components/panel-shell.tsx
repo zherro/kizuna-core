@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { notFound, usePathname } from 'next/navigation';
 import { useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { LogOut, X } from 'lucide-react';
+import { LogOut, UserRound, X } from 'lucide-react';
 import { buttonVariants } from './ui/button';
 import { useAuth } from '../providers/auth-provider';
 import { avatarImgProps, useUserAvatarUrl } from '../hooks/use-user-avatar-url';
@@ -552,8 +552,11 @@ export function PanelShellBase({
                       className="h-full w-full object-cover"
                       {...avatarImgProps(() => setFailedAvatar(avatarUrl))}
                     />
+                  ) : user?.initials ? (
+                    user.initials
                   ) : (
-                    user?.initials
+                    // Nome sem letra no começo (ex.: celular mascarado): ícone, não "(".
+                    <UserRound className="h-5 w-5" aria-hidden />
                   )}
                 </div>
                 <div className="hidden min-w-0 sm:block">

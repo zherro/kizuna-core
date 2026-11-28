@@ -31,7 +31,7 @@ describe('LoginForm', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'ok', user }), { status: 200 })));
     const onSuccess = vi.fn();
     render(<LoginForm onSuccess={onSuccess} />);
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.com' } });
+    fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'a@b.com' } });
     fireEvent.change(screen.getByLabelText('Senha'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(user));
@@ -45,7 +45,7 @@ describe('LoginForm', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     render(<LoginForm />);
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.com' } });
+    fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'a@b.com' } });
     fireEvent.change(screen.getByLabelText('Senha'), { target: { value: '123456' } });
     const button = screen.getByRole('button', { name: 'Entrar' }) as HTMLButtonElement;
     await waitFor(() => expect(button.disabled).toBe(false));
@@ -70,6 +70,28 @@ describe('LoginForm', () => {
     render(<LoginForm onSwitchToRegister={onSwitch} />);
     fireEvent.click(screen.getByRole('button', { name: 'Registre-se' }));
     expect(onSwitch).toHaveBeenCalled();
+  });
+
+  it('padrão: cartão com título e botões sociais (busca os provedores)', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ providers: [{ id: 'google', label: 'Google' }] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<LoginForm title="Entrar" />);
+    expect(screen.getByRole('heading', { name: 'Entrar' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Continuar com Google' })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/providers');
+  });
+
+  it('social={false} card={false}: só os campos, sem cartão, sem social e com tamanho de toque', () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<LoginForm title="Entrar" social={false} card={false} registerHref={null} />);
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.queryByText(/ou/i, { selector: 'div' })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('E-mail').className).toContain('h-12');
+    expect(screen.getByLabelText('E-mail').className).toContain('text-base');
+    expect(screen.getByRole('button', { name: 'Entrar' }).className).toContain('h-12');
+    expect(screen.queryByText(/Ainda não tem conta/)).toBeNull();
   });
 
   it('com loginIdentifier: aceita a matrícula no lugar do e-mail', async () => {

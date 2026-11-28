@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { StrictMode } from 'react';
 import { render, screen, act, cleanup, fireEvent } from '@testing-library/react';
-import { AuthProvider, useAuth } from './auth-provider';
+import { AuthProvider, nameInitial, useAuth } from './auth-provider';
 
 function Probe() {
   const { user, loading, setUser } = useAuth();
@@ -69,5 +69,29 @@ describe('AuthProvider.loading', () => {
     await act(async () => { release(); });
     expect(await screen.findByText('user:u1')).toBeTruthy();
     expect(screen.getByText('ready')).toBeTruthy();
+  });
+});
+
+describe('initials (fallback do avatar)', () => {
+  it('nameInitial: inicial maiúscula só quando o nome começa com letra', () => {
+    expect(nameInitial('ana souza')).toBe('A');
+    expect(nameInitial('  Ângela')).toBe('Â');
+    expect(nameInitial('(65) 9****-0187')).toBe('');
+    expect(nameInitial('+55 65 99000-0187')).toBe('');
+    expect(nameInitial('65990000187')).toBe('');
+    expect(nameInitial('')).toBe('');
+  });
+
+  it('sessão com o celular mascarado no display_name: sem inicial (o avatar usa o ícone)', () => {
+    function Inicial() {
+      const { user } = useAuth();
+      return <span data-testid="ini">{user?.initials}</span>;
+    }
+    render(
+      <AuthProvider initialUser={{ user_id: 'u1', display_name: '(65) 9****-0187' }}>
+        <Inicial />
+      </AuthProvider>
+    );
+    expect(screen.getByTestId('ini').textContent).toBe('');
   });
 });

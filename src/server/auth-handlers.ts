@@ -267,10 +267,22 @@ export function createLoginHandler(pgrstRpc: PgrstRpc) {
   };
 }
 
+export type RegisterHandlerOptions = {
+  /**
+   * Exige `acceptTerms: true` no corpo (padrão `true`, como sempre foi). `false`: o cadastro não
+   * cobra o aceite — para o app que colhe e grava o aceite dos termos em outro passo (ex.: um
+   * boas-vindas depois do cadastro). Combine com `<RegisterForm requireTerms={false} />`.
+   */
+  requireTerms?: boolean;
+};
+
 /**
  * Factory para criar handler de REGISTER.
  */
-export function createRegisterHandler(pgrstRpc: PgrstRpc) {
+export function createRegisterHandler(
+  pgrstRpc: PgrstRpc,
+  { requireTerms = true }: RegisterHandlerOptions = {}
+) {
   return async function handleRegister(request: Request): Promise<Response> {
     const requestId = randomUUID();
 
@@ -317,7 +329,7 @@ export function createRegisterHandler(pgrstRpc: PgrstRpc) {
       );
     }
 
-    if (!acceptTerms) {
+    if (requireTerms && !acceptTerms) {
       return NextResponse.json(
         { message: 'Você precisa aceitar os termos para criar a conta.' },
         { status: 400 }

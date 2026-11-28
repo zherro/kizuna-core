@@ -39,7 +39,8 @@ function formatPhone(value: string): string {
 
 /**
  * Login por celular em dois passos: número → código. Conta nova é criada no primeiro login.
- * O envio real depende do provedor configurado no servidor (`otp.providers`).
+ * O envio real depende do provedor configurado no servidor (`otp.providers`). Campos e botões
+ * com 48 px e texto de 16 px: toque fácil no celular, sem o zoom do iPhone em input < 16 px.
  */
 export function PhoneLoginForm({
   onSuccess,
@@ -81,7 +82,7 @@ export function PhoneLoginForm({
       });
       const data = (await res.json().catch(() => ({}))) as RequestResponse;
       if (!res.ok) {
-        setError(data.message || 'Nao foi possivel enviar o codigo.');
+        setError(data.message || 'Não foi possível enviar o código.');
         setCaptchaToken(null);
         setCaptchaKey((k) => k + 1);
         return;
@@ -92,7 +93,7 @@ export function PhoneLoginForm({
       setCode('');
       setStep('code');
     } catch {
-      setError('Erro de conexao com o servidor.');
+      setError('Erro de conexão com o servidor.');
       setCaptchaToken(null);
       setCaptchaKey((k) => k + 1);
     } finally {
@@ -115,20 +116,20 @@ export function PhoneLoginForm({
       };
       if (purpose === 'verify_phone') {
         if (!res.ok) {
-          setError(data.message || 'Codigo invalido.');
+          setError(data.message || 'Código inválido.');
           return;
         }
         onVerified?.();
         return;
       }
       if (!res.ok || !data.user) {
-        setError(data.message || 'Codigo invalido.');
+        setError(data.message || 'Código inválido.');
         return;
       }
       setUser(data.user);
       onSuccess?.(data.user);
     } catch {
-      setError('Erro de conexao com o servidor.');
+      setError('Erro de conexão com o servidor.');
     } finally {
       setBusy(false);
     }
@@ -147,27 +148,32 @@ export function PhoneLoginForm({
           }}
         >
           <div className="space-y-2">
-            <Label htmlFor="otp-phone">Celular</Label>
+            <Label htmlFor="otp-phone" className="block text-[0.9375rem]">
+              Celular
+            </Label>
             <Input
               id="otp-phone"
               type="tel"
               inputMode="tel"
               autoComplete="tel-national"
               placeholder="(65) 99999-9999"
+              className="h-12 text-base"
               value={phone}
               onChange={(e) => setPhone(formatPhone(e.target.value))}
             />
-            <p className="text-xs text-muted-foreground">{purpose === 'verify_phone'
-                ? 'Vamos enviar um codigo para confirmar o numero.'
-                : 'Vamos enviar um codigo de acesso.'}</p>
+            <p className="text-sm text-muted-foreground">
+              {purpose === 'verify_phone'
+                ? 'Vamos enviar um código para confirmar o número.'
+                : 'Vamos enviar um código de acesso.'}
+            </p>
           </div>
           <TurnstileWidget key={captchaKey} onToken={setCaptchaToken} />
           <Button
             type="submit"
-            className="w-full"
+            className="h-12 w-full text-base"
             disabled={busy || phoneDigits.length < 11 || (captchaRequired && !captchaToken)}
           >
-            {busy ? 'Enviando...' : 'Receber codigo'}
+            {busy ? 'Enviando…' : 'Receber código'}
           </Button>
         </form>
       ) : (
@@ -179,36 +185,42 @@ export function PhoneLoginForm({
           }}
         >
           <div className="space-y-2">
-            <Label htmlFor="otp-code">Codigo enviado para {maskedPhone}</Label>
+            <Label htmlFor="otp-code" className="block text-[0.9375rem]">
+              Código enviado para {maskedPhone}
+            </Label>
             <Input
               id="otp-code"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={codeLength}
               placeholder={'0'.repeat(codeLength)}
-              className="text-center text-lg tracking-[0.4em]"
+              className="h-12 text-center text-lg tracking-[0.4em]"
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D+/g, '').slice(0, codeLength))}
               autoFocus
             />
           </div>
-          <Button type="submit" className="w-full" disabled={busy || code.length !== codeLength}>
-            {busy ? 'Validando...' : purpose === 'verify_phone' ? 'Verificar' : 'Entrar'}
+          <Button
+            type="submit"
+            className="h-12 w-full text-base"
+            disabled={busy || code.length !== codeLength}
+          >
+            {busy ? 'Validando…' : purpose === 'verify_phone' ? 'Verificar' : 'Entrar'}
           </Button>
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex items-center justify-between text-[0.9375rem]">
             <button
               type="button"
-              className="text-muted-foreground hover:underline"
+              className="min-h-11 text-muted-foreground hover:underline"
               onClick={() => {
                 setStep('phone');
                 setError(null);
               }}
             >
-              Trocar numero
+              Trocar número
             </button>
             <button
               type="button"
-              className="font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+              className="min-h-11 font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
               disabled={busy || resendIn > 0}
               onClick={() => {
                 // Token do Turnstile é de uso único: com captcha ligado, volta ao passo do número.
@@ -221,7 +233,7 @@ export function PhoneLoginForm({
                 void requestCode();
               }}
             >
-              {resendIn > 0 ? `Reenviar em ${resendIn}s` : 'Reenviar codigo'}
+              {resendIn > 0 ? `Reenviar em ${resendIn} s` : 'Reenviar código'}
             </button>
           </div>
         </form>
@@ -240,9 +252,9 @@ export function PhoneLoginForm({
         <button
           type="button"
           onClick={onBack}
-          className="w-full text-center text-sm text-muted-foreground hover:underline"
+          className="min-h-11 w-full text-center text-[0.9375rem] text-muted-foreground hover:underline"
         >
-          Entrar com email
+          Entrar com e-mail
         </button>
       ) : null}
     </div>

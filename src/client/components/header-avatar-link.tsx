@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { UserRound } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAuth } from '../providers/auth-provider';
 import { avatarImgProps, useUserAvatarUrl } from '../hooks/use-user-avatar-url';
 
 /**
- * Atalho de conta do cabeçalho: só a foto do usuário (`user_data.avatar_url`; sem foto, as iniciais)
+ * Atalho de conta do cabeçalho: só a foto do usuário (`user_data.avatar_url`; sem foto, a inicial;
+ * sem inicial — nome que não começa com letra, como o celular mascarado —, um ícone de pessoa)
  * e leva à gestão do perfil. Substitui o "Sair"/nome soltos no header — o logout fica no menu.
  */
 export function HeaderAvatarLink({
@@ -44,8 +46,10 @@ export function HeaderAvatarLink({
           className="h-full w-full object-cover"
           {...avatarImgProps(() => setFailedAvatar(avatarUrl))}
         />
-      ) : (
+      ) : user.initials ? (
         user.initials
+      ) : (
+        <UserRound className="h-4 w-4" aria-hidden />
       )}
     </Link>
   );

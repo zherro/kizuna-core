@@ -24,10 +24,20 @@ export interface PublicSession {
 export interface AuthUser extends PublicSession {
   name: string;
   subtitle: string;
-  /** Inicial do primeiro nome — fallback do avatar quando não há foto. */
+  /**
+   * Inicial do primeiro nome — fallback do avatar quando não há foto. Vazia quando o nome não
+   * começa com letra (ex.: o celular mascarado `(65) 9****-0187` de quem entrou por código): aí o
+   * avatar mostra um ícone de pessoa em vez de "(".
+   */
   initials: string;
   canManageCatalog: boolean;
   hasPerm: (resource: string, action?: keyof PermissionMap[string]) => boolean;
+}
+
+/** Inicial (maiúscula) do primeiro nome, só se for letra; senão `''` (quem desenha usa um ícone). */
+export function nameInitial(name: string): string {
+  const first = Array.from(name.trim())[0] ?? '';
+  return /\p{L}/u.test(first) ? first.toUpperCase() : '';
 }
 
 function buildAuthUser(raw: PublicSession): AuthUser {
@@ -48,20 +58,12 @@ function buildAuthUser(raw: PublicSession): AuthUser {
   const hasPerm = (resource: string, action: keyof PermissionMap[string] = 'view') =>
     raw.is_root === true || perms[resource]?.[action] === true;
 
-  const makeInitials = (str: string) =>
-    str
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 1)
-      .map((p) => p[0]?.toUpperCase() ?? '')
-      .join('');
-
   if (displayName) {
     return {
       ...raw,
       name: displayName,
       subtitle: login || 'Conta autenticada',
-      initials: makeInitials(displayName),
+      initials: nameInitial(displayName),
       canManageCatalog,
       hasPerm,
     };
@@ -80,7 +82,7 @@ function buildAuthUser(raw: PublicSession): AuthUser {
       ...raw,
       name,
       subtitle: login,
-      initials: makeInitials(name),
+      initials: nameInitial(name),
       canManageCatalog,
       hasPerm,
     };

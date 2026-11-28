@@ -22,6 +22,7 @@ export {
   createMeHandler,
   type LoginRequestBody,
   type RegisterRequestBody,
+  type RegisterHandlerOptions,
   type LogoutRequestBody,
 } from './auth-handlers';
 

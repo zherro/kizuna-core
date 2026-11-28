@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth, type PublicSession } from '../providers/auth-provider';
 import { LoginForm, type LoginIdentifier } from './auth/login-form';
+import { oauthErrorMessage } from './auth/oauth-errors';
 
 /**
  * Full, working login screen backed by the core auth handlers (`POST /api/auth/login`).
@@ -27,17 +28,6 @@ interface LoginPageProps {
   loginIdentifier?: LoginIdentifier;
 }
 
-const OAUTH_ERRORS: Record<string, string> = {
-  cancelado: 'Login cancelado. Tente de novo quando quiser.',
-  sessao_expirada: 'A tentativa de login expirou. Tente de novo.',
-  falha_provedor: 'Nao conseguimos falar com o provedor de login. Tente de novo.',
-  email_nao_verificado:
-    'Este email ja tem conta aqui e nao foi verificado pelo provedor. Entre com email e senha.',
-  conta_bloqueada: 'Esta conta esta bloqueada.',
-  provedor_indisponivel: 'Este metodo de login nao esta disponivel.',
-  falha_login: 'Nao foi possivel entrar agora. Tente de novo.',
-};
-
 export function LoginPageContent({
   onLoginSuccess,
   redirectTo = '/painel',
@@ -51,7 +41,7 @@ export function LoginPageContent({
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('erro');
-    if (code) setOauthError(OAUTH_ERRORS[code] ?? OAUTH_ERRORS.falha_login!);
+    if (code) setOauthError(oauthErrorMessage(code));
     const back = params.get('returnTo');
     if (back && back.startsWith('/') && !back.startsWith('//') && !back.startsWith('/\\')) {
       setTarget(back);
