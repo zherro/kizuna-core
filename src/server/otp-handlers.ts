@@ -39,7 +39,7 @@ export function generateOtpCode(length: number): string {
 }
 
 function parsePurpose(value: unknown): OtpPurpose {
-  return value === 'verify_phone' ? 'verify_phone' : 'login';
+  return value === 'verify_phone' || value === 'signup' ? value : 'login';
 }
 
 function disabled(): Response {
@@ -269,6 +269,11 @@ export function createOtpVerifyHandler(pgrstRpc: PgrstRpc, options: OtpHandlerOp
 
       if (purpose === 'verify_phone') {
         return NextResponse.json({ message: 'Celular verificado.', phone: maskPhone(phone) });
+      }
+      // `signup`: o código conferiu e nada mais — quem chamou (rota do projeto, na mesma
+      // requisição) cria a conta. Devolve o número normalizado para ela usar.
+      if (purpose === 'signup') {
+        return NextResponse.json({ message: 'Celular confirmado.', phone, verified: true });
       }
 
       const session = issueSessionFromLoginResult(data, { displayName: maskPhone(phone) });

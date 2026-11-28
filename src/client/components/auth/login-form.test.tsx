@@ -21,7 +21,7 @@ vi.mock('../captcha', async () => {
 });
 vi.mock('next/link', () => ({ default: (p: { href: string; children: React.ReactNode }) => <a href={p.href}>{p.children}</a> }));
 
-import { LoginForm } from './login-form';
+import { isValidLoginIdentifier, LoginForm } from './login-form';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); setUser.mockReset(); captchaMounts = 0; });
 
@@ -70,5 +70,41 @@ describe('LoginForm', () => {
     render(<LoginForm onSwitchToRegister={onSwitch} />);
     fireEvent.click(screen.getByRole('button', { name: 'Registre-se' }));
     expect(onSwitch).toHaveBeenCalled();
+  });
+
+  it('com loginIdentifier: aceita a matrícula no lugar do e-mail', async () => {
+    const user = { uid: 'u2', name: 'M' };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ message: 'ok', user }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const onSuccess = vi.fn();
+    render(
+      <LoginForm
+        onSuccess={onSuccess}
+        loginIdentifier={{ label: 'E-mail ou matrícula', pattern: '[0-9]{6}', invalidMessage: 'Confira.' }}
+      />
+    );
+    const campo = screen.getByLabelText('E-mail ou matrícula');
+    expect(campo.getAttribute('type')).toBe('text');
+    fireEvent.change(campo, { target: { value: ' 482913 ' } });
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(user));
+    const chamada = (fetchMock.mock.calls as unknown as Array<[string, RequestInit?]>).find(
+      ([url]) => url === '/api/auth/login'
+    );
+    const body = JSON.parse(chamada![1]!.body as string);
+    expect(body.email).toBe('482913');
+  });
+});
+
+describe('isValidLoginIdentifier', () => {
+  const id = { label: 'x', pattern: '[0-9]{6}', invalidMessage: 'x' };
+  it('e-mail sempre vale; o identificador só quando configurado e inteiro', () => {
+    expect(isValidLoginIdentifier('a@b.com')).toBe(true);
+    expect(isValidLoginIdentifier('482913')).toBe(false);
+    expect(isValidLoginIdentifier('482913', id)).toBe(true);
+    expect(isValidLoginIdentifier('4829131', id)).toBe(false);
+    expect(isValidLoginIdentifier('abc', id)).toBe(false);
+    expect(isValidLoginIdentifier('', id)).toBe(false);
   });
 });

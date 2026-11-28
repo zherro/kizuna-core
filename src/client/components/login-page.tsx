@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useAuth, type PublicSession } from '../providers/auth-provider';
-import { LoginForm } from './auth/login-form';
+import { LoginForm, type LoginIdentifier } from './auth/login-form';
 
 /**
  * Full, working login screen backed by the core auth handlers (`POST /api/auth/login`).
@@ -23,6 +23,8 @@ interface LoginPageProps {
   description?: string;
   registerAs?: 'link' | 'button';
   soft?: boolean;
+  /** Aceita, além do e-mail, outro identificador (ex.: matrícula) — ver `LoginForm`. */
+  loginIdentifier?: LoginIdentifier;
 }
 
 const OAUTH_ERRORS: Record<string, string> = {

@@ -42,6 +42,12 @@ export {
 } from './otp-handlers';
 export { registerOtpProvider, isPhoneLoginEnabled, logOtpProvider } from './otp/registry';
 export {
+  createSetPasswordHandler,
+  MIN_PASSWORD_LENGTH,
+  type SetPasswordRequestBody,
+} from './password-set';
+export { issueSessionFromLoginResult, type IssuedSession } from './session-issue';
+export {
   hasServiceAccess,
   serviceTable,
   serviceRpc,

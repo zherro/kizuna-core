@@ -1,4 +1,9 @@
-export type OtpPurpose = 'login' | 'verify_phone';
+/**
+ * `login`: acha/cria a conta pelo celular. `verify_phone`: liga o celular à conta logada.
+ * `signup` (sql/0121): só prova que a pessoa tem o celular, antes de criar uma conta que NÃO entra
+ * pelo celular (ex.: empresa com login = CNPJ) — nenhuma conta é criada ou alterada pelo código.
+ */
+export type OtpPurpose = 'login' | 'verify_phone' | 'signup';
 
 /**
  * Dados entregues à porta. O TEXTO da mensagem não existe aqui: ele mora no gateway do provedor

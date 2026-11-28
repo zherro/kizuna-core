@@ -152,7 +152,11 @@ a materializa num projeto e mantém projeto ↔ core alinhados. Ver **`docs/come
   `listEnabledOAuthProviders`, `OAuthProvider`, `OAuthProfile` (login Google — `sql/0113`),
   `createOtpRequestHandler`, `createOtpVerifyHandler`, `registerOtpProvider`,
   `isPhoneLoginEnabled`, `logOtpProvider`, `normalizeBrMobile`, `maskPhone`, `OtpProvider`,
-  `OtpPayload`, `OtpSendResult`, `OtpConfig`, `OtpPurpose` (login por telefone — `sql/0114`),
+  `OtpPayload`, `OtpSendResult`, `OtpConfig`, `OtpPurpose` (login por telefone — `sql/0114`;
+  propósito `signup` — `sql/0121`), `createSetPasswordHandler`, `MIN_PASSWORD_LENGTH`,
+  `SetPasswordRequestBody` (criar/trocar senha da conta logada — `sql/0121`),
+  `issueSessionFromLoginResult`, `IssuedSession` (abre sessão a partir do jsonb de
+  `fun_auth__build_login_result` — cadastro próprio do projeto),
   `getAccountFacts`, `getAccountStatus`, `canDoServer`, `createAccountLevelHandler`,
   `AccountLevelsSetup` (níveis de conta — `sql/0115`, ver `docs/arquitetura/niveis-de-conta.md`),
   `getSeoSitemapPageSize`, `SEO_SITEMAP_PAGE_SIZE_ENV` (SEO — `server/seo-config.ts`, env
@@ -167,6 +171,8 @@ a materializa num projeto e mantém projeto ↔ core alinhados. Ver **`docs/come
   `APP_URL`/`APP_NAME`/`PASSWORD_RESET_TTL_MINUTES`). See `docs/comecando/recuperar-senha.md`.
 - `@kizuna/core/client`: `ForgotPasswordPageContent`, `ResetPasswordPageContent`
   (`/esqueci-senha`, `/redefinir-senha`); `LoginPageContent` ganhou `forgotPasswordHref`.
+  `LoginForm`/`LoginPageContent` ganharam `loginIdentifier` (aceitar matrícula etc. além do e-mail;
+  tipo `LoginIdentifier`, função `isValidLoginIdentifier` em `auth/login-form`).
 - `@kizuna/core/server/ai/*`: `runSkill`, `registerSkill`, `getSkill`, `listSkillContexts`,
   `AiSkill`, `AiSkillContext`, `AiProvider` (+ `AiStructuredRequest`), `resolveProvider`,
   `AiUnavailableError`, `classifyAiError`, `isRecoverableAiError`, `checkRateLimit`,

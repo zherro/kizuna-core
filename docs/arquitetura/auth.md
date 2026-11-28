@@ -70,6 +70,20 @@ Métodos sem senha, no mesmo modelo de sessão (JWT no cookie `session`).
   - O envio sai pela porta `OtpProvider` (`registerOtpProvider`). O banco guarda só um HMAC do
     código, em `auth.otp_challenges`.
   - Migration: `sql/0114_phone_otp.sql`.
+  - Propósitos: `login` (acha/cria a conta pelo celular), `verify_phone` (liga o celular à conta
+    logada; telefone é único em `auth.users`) e `signup` (`sql/0121`): só prova que a pessoa tem o
+    celular, antes de criar uma conta que **não** entra por ele (ex.: empresa com login = CNPJ).
+    Não cria nem altera conta; o verify devolve `{ phone, verified: true }` e quem chamou cria a
+    conta na mesma requisição (use `issueSessionFromLoginResult` para abrir a sessão).
+- **Criar/trocar senha da conta logada** (`server/password-set.ts`, `sql/0121`):
+  `createSetPasswordHandler(pgrstRpc)` → `{ GET, POST }` em `/api/auth/password`. GET diz
+  `{ hasPassword }`; POST `{ password, currentPassword? }` cria a senha de quem nasceu sem
+  (celular, Google) ou troca (exige a atual; erro repetido trava como no login). RPCs
+  `auth.fun_auth__has_password` / `auth.fun_auth__set_password` leem o usuário do JWT.
+- **Login por outro identificador**: `LoginForm`/`LoginPageContent` aceitam `loginIdentifier`
+  (`{ label, placeholder?, pattern, invalidMessage }`): o campo de login vira texto e aceita, além
+  do e-mail, o que casar inteiro com `pattern` (ex.: matrícula `[0-9]{6}`). O servidor não muda —
+  o login por senha autentica pelo `auth.users.login` da conta.
 - `createAuthProvidersHandler({ otp })` → `GET /api/auth/providers`. Diz à UI o que está
   configurado, e o `LoginForm` esconde o que não vier.
 

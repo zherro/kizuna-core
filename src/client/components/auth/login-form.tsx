@@ -44,7 +44,34 @@ type LoginFormProps = {
    * levemente translúcido — para flutuar sobre um fundo decorativo (ex.: círculo do tema).
    */
   soft?: boolean;
+  /**
+   * Aceita no campo de login, além do e-mail, outro identificador do projeto (ex.: matrícula de
+   * funcionário com 6 dígitos — o `auth.users.login` dessas contas). `pattern` é o corpo de uma
+   * RegExp (string, para atravessar a fronteira servidor → cliente), conferida inteira. Sem isto o
+   * campo continua `type="email"`.
+   */
+  loginIdentifier?: LoginIdentifier;
 };
+
+export type LoginIdentifier = {
+  /** Rótulo do campo, ex.: "E-mail ou matrícula". */
+  label: string;
+  placeholder?: string;
+  /** Corpo da RegExp do identificador alternativo, ex.: `[0-9]{6}`. */
+  pattern: string;
+  /** Erro quando não é e-mail nem casa com o `pattern`. */
+  invalidMessage: string;
+};
+
+const EMAIL_SCHEMA = Yup.string().email();
+
+/** Valida o campo de login: e-mail, ou o identificador alternativo quando configurado. */
+export function isValidLoginIdentifier(value: string, identifier?: LoginIdentifier): boolean {
+  const v = value.trim();
+  if (!v) return false;
+  if (EMAIL_SCHEMA.isValidSync(v) && v.includes('@')) return true;
+  return !!identifier && new RegExp(`^(?:${identifier.pattern})$`).test(v);
+}
 
 export function LoginForm({
   onSuccess,
@@ -56,6 +83,7 @@ export function LoginForm({
   description = 'Entre para acessar a plataforma.',
   registerAs = 'link',
   soft = false,
+  loginIdentifier,
 }: LoginFormProps) {
   const { setUser } = useAuth();
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
@@ -68,7 +96,13 @@ export function LoginForm({
   const form = useForm({
     initialValues: { email: '', password: '' },
     validationSchema: Yup.object({
-      email: Yup.string().email('Informe um email valido.').required('Informe o email.'),
+      email: loginIdentifier
+        ? Yup.string()
+            .required(loginIdentifier.invalidMessage)
+            .test('login-identifier', loginIdentifier.invalidMessage, (v) =>
+              isValidLoginIdentifier(v ?? '', loginIdentifier)
+            )
+        : Yup.string().email('Informe um email valido.').required('Informe o email.'),
       password: Yup.string()
         .min(6, 'A senha precisa ter ao menos 6 caracteres.')
         .required('Informe a senha.'),
@@ -78,7 +112,7 @@ export function LoginForm({
         const response = await fetch(loginEndpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...values, captchaToken }),
+          body: JSON.stringify({ ...values, email: values.email.trim(), captchaToken }),
         });
 
         const data = (await response.json()) as LoginResponse;
@@ -109,7 +143,7 @@ export function LoginForm({
       className={cn(
         'w-full max-w-md',
         soft &&
-          'rounded-3xl border-0 bg-card/90 p-2 shadow-[0_28px_70px_-24px_color-mix(in_oklch,var(--primary)_55%,transparent)] sm:p-4',
+          'rounded-3xl border-0 bg-card/90 p-2 shadow-[0_28px_70px_-24px_color-mix(in_oklch,var(--primary)_55%,transparent)] sm:p-4'
       )}
     >
       <CardHeader>
@@ -124,16 +158,19 @@ export function LoginForm({
             <SocialLoginButtons large={soft} onPhoneLogin={() => setUsePhone(true)} />
             <form onSubmit={form.handleSubmit} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
+                <Label htmlFor="email">{loginIdentifier?.label ?? 'Email'}</Label>
                 <Input
                   id="email"
                   name="email"
-                  type="email"
+                  type={loginIdentifier ? 'text' : 'email'}
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   required
                   value={formik.values.email}
                   onChange={formik.handleChange}
                   onBlur={formik.handleBlur}
-                  placeholder="seuemail@exemplo.com"
+                  placeholder={loginIdentifier?.placeholder ?? 'seuemail@exemplo.com'}
                 />
                 {formik.touched.email && formik.errors.email ? (
                   <p className="text-xs text-red-600 dark:text-red-300">{formik.errors.email}</p>
@@ -198,7 +235,7 @@ export function LoginForm({
                       onClick={onSwitchToRegister}
                       className={cn(
                         buttonVariants({ variant: 'outline', size: 'lg' }),
-                        CREATE_ACCOUNT_CLASS,
+                        CREATE_ACCOUNT_CLASS
                       )}
                     >
                       Criar conta
@@ -208,7 +245,7 @@ export function LoginForm({
                       href={registerHref as string}
                       className={cn(
                         buttonVariants({ variant: 'outline', size: 'lg' }),
-                        CREATE_ACCOUNT_CLASS,
+                        CREATE_ACCOUNT_CLASS
                       )}
                     >
                       Criar conta
