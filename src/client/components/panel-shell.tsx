@@ -2,8 +2,15 @@
 
 import Link from 'next/link';
 import { notFound, usePathname } from 'next/navigation';
-import { useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { LogOut, UserRound, X } from 'lucide-react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
+import { ChevronRight, LogOut, UserRound, X } from 'lucide-react';
 import { buttonVariants } from './ui/button';
 import { useAuth } from '../providers/auth-provider';
 import { avatarImgProps, useUserAvatarUrl } from '../hooks/use-user-avatar-url';
@@ -160,6 +167,14 @@ export type PanelShellBaseProps = {
   enforcePagePermission?: boolean;
   /** When set, the user's name in the header links here (e.g. a "my account" page). */
   userProfileHref?: string;
+  /**
+   * Menu no celular (abaixo de `lg`): `drawer` (padrão) é a gaveta lateral; `grid` abre uma tela
+   * cheia com a pessoa no topo e os itens de cada grupo em grade de 4 colunas (ícone + nome), no
+   * estilo dos apps de compra. No desktop a barra lateral é a mesma nos dois.
+   */
+  mobileMenu?: 'drawer' | 'grid';
+  /** Só no menu em grade: conteúdo logo abaixo do cartão da pessoa (ex.: atalhos de situação). */
+  mobileMenuTop?: ReactNode;
 };
 
 export function PanelShellBase({
@@ -174,6 +189,8 @@ export function PanelShellBase({
   headerExtra,
   enforcePagePermission = true,
   userProfileHref,
+  mobileMenu = 'drawer',
+  mobileMenuTop,
 }: PanelShellBaseProps) {
   const { user, logout } = useAuth();
   const avatarUrl = useUserAvatarUrl(user?.user_id);
@@ -182,6 +199,22 @@ export function PanelShellBase({
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const gridMenu = mobileMenu === 'grid';
+
+  // Menu em grade aberto: a página por baixo não rola, e Esc fecha.
+  useEffect(() => {
+    if (!gridMenu || !mobileOpen) return;
+    const anterior = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = anterior;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [gridMenu, mobileOpen]);
 
   // Telas como o wizard pedem o menu encolhido só enquanto estão abertas (desktop). `prev` guarda
   // o estado de antes; se o usuário mexer no menu nesse meio tempo (`touched`), a escolha dele
@@ -266,7 +299,11 @@ export function PanelShellBase({
         <button
           type="button"
           aria-label="Fechar menu lateral"
-          className={cn('fixed inset-0 z-40 bg-black/40', !overlayOnly && 'lg:hidden')}
+          className={cn(
+            'fixed inset-0 z-40 bg-black/40',
+            !overlayOnly && 'lg:hidden',
+            gridMenu && 'max-lg:hidden'
+          )}
           onClick={() => setMobileOpen(false)}
         />
       ) : null}
@@ -277,7 +314,9 @@ export function PanelShellBase({
           !overlayOnly && 'lg:fixed lg:translate-x-0',
           'w-full min-[400px]:w-72',
           collapsed && 'lg:w-24',
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+          mobileOpen ? 'translate-x-0' : '-translate-x-full',
+          // Menu em grade: no celular quem aparece é a grade (`renderMobileGrid`), não a gaveta.
+          gridMenu && 'max-lg:hidden'
         )}
       >
         <div className="flex h-full w-full flex-col">
@@ -454,10 +493,145 @@ export function PanelShellBase({
     </>
   );
 
+  const renderAvatar = (className: string) => (
+    <div
+      className={cn(
+        'flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary font-bold text-primary-foreground',
+        className
+      )}
+    >
+      {showAvatar ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={avatarUrl}
+          alt=""
+          className="h-full w-full object-cover"
+          {...avatarImgProps(() => setFailedAvatar(avatarUrl))}
+        />
+      ) : user?.initials ? (
+        user.initials
+      ) : (
+        // Nome sem letra no começo (ex.: celular mascarado): ícone, não "(".
+        <UserRound className="h-1/2 w-1/2" aria-hidden />
+      )}
+    </div>
+  );
+
+  /**
+   * Menu do celular em grade (`mobileMenu="grid"`): tela cheia, a pessoa no topo, cada grupo com
+   * título e os itens em 4 colunas (ícone grande + nome em até 2 linhas, alvo ≥ 44 px), "Sair" no
+   * fim. Sem caixa alta espaçada; o título do grupo usa a fonte de títulos do app (`font-titulo`).
+   */
+  const renderMobileGrid = () =>
+    gridMenu && mobileOpen ? (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu"
+        className="fixed inset-0 z-50 flex flex-col overflow-y-auto overscroll-contain bg-background lg:hidden"
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-background/95 px-4 py-2 shadow-sm backdrop-blur">
+          <p className="font-titulo text-lg font-medium">Menu</p>
+          <button
+            type="button"
+            aria-label="Fechar menu"
+            onClick={() => setMobileOpen(false)}
+            className="grid size-11 place-items-center rounded-full bg-muted/70 text-foreground transition hover:bg-accent"
+          >
+            <X className="size-5" aria-hidden />
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-7 px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
+          <div className="flex items-center gap-3 rounded-[var(--ui-radius-card,1rem)] bg-card p-4 shadow-[var(--shadow-soft-2)]">
+            {renderAvatar('size-14 text-lg')}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-lg font-medium text-foreground">{user?.name}</p>
+              {user?.subtitle ? (
+                <p className="truncate text-[0.9375rem] text-muted-foreground">{user.subtitle}</p>
+              ) : null}
+            </div>
+            {userProfileHref ? (
+              <Link
+                href={userProfileHref}
+                onClick={() => setMobileOpen(false)}
+                className="inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-full px-2 text-[0.9375rem] font-medium text-primary"
+              >
+                Ver perfil
+                <ChevronRight className="size-4" aria-hidden />
+              </Link>
+            ) : null}
+          </div>
+
+          {mobileMenuTop}
+
+          {visibleNavigationGroups.map((group, groupIndex) => {
+            const tituloId = `menu-grade-${groupIndex}`;
+            return (
+              <section key={`${groupIndex}:${group.title}`} aria-labelledby={tituloId}>
+                <h2 id={tituloId} className="mb-3 font-titulo text-base font-medium text-foreground">
+                  {group.title}
+                </h2>
+                <ul className="grid grid-cols-4 gap-x-1 gap-y-4">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = item.href === activeHref;
+                    const badge = renderItemBadge?.(item, false) ?? null;
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          onClick={() => setMobileOpen(false)}
+                          aria-current={active ? 'page' : undefined}
+                          className="group flex min-h-11 flex-col items-center gap-1.5 rounded-2xl px-0.5 py-1 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        >
+                          <span
+                            className={cn(
+                              'relative grid size-14 place-items-center rounded-2xl transition group-active:scale-95 motion-reduce:group-active:scale-100',
+                              active
+                                ? 'bg-primary text-primary-foreground shadow-[var(--shadow-soft-1)]'
+                                : 'bg-primary/10 text-primary group-hover:bg-primary/15'
+                            )}
+                          >
+                            <Icon className="size-6" />
+                            {badge ? (
+                              <span className="absolute -top-1.5 -right-1.5 flex">{badge}</span>
+                            ) : null}
+                          </span>
+                          <span
+                            className={cn(
+                              'line-clamp-2 text-[0.8125rem] leading-tight font-medium',
+                              active ? 'text-primary' : 'text-foreground'
+                            )}
+                          >
+                            {item.title}
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-muted/70 text-base font-medium text-foreground transition hover:bg-accent"
+          >
+            <LogOut className="size-5" aria-hidden />
+            Sair
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   if (fullBleed) {
     return (
       <div className="flex h-full min-h-full flex-1 flex-col bg-background">
         {renderDrawer(true)}
+        {renderMobileGrid()}
         <header
           className={cn(
             'sticky top-0 z-30 shrink-0 bg-background/95 shadow-sm backdrop-blur',
@@ -510,6 +684,7 @@ export function PanelShellBase({
       style={{ ['--panel-sidebar-w' as string]: collapsed ? '6rem' : '18rem' }}
     >
       {renderDrawer(false)}
+      {renderMobileGrid()}
 
       <div
         className={cn(
