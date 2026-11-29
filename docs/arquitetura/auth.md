@@ -25,7 +25,11 @@ export const POST = createLoginHandler(pgrstRpc);
 ```
 
 `createRegisterHandler` and `createLogoutHandler()` follow the same shape for
-`/api/auth/register` and `/api/auth/logout`.
+`/api/auth/register` and `/api/auth/logout`. `createRegisterHandler(pgrstRpc, opts)` takes
+`requireTerms` (default `true`: body must carry `acceptTerms: true`) and `requireName` (default
+`true`: body must carry `name`). An app that collects the terms and the name in a later welcome
+step passes `{ requireTerms: false, requireName: false }`; without a name the session
+`display_name` falls back to the e-mail's local part, same as the login handler.
 
 Requires two RPCs in the project's Postgres schema:
 

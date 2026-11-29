@@ -274,6 +274,12 @@ export type RegisterHandlerOptions = {
    * boas-vindas depois do cadastro). Combine com `<RegisterForm requireTerms={false} />`.
    */
   requireTerms?: boolean;
+  /**
+   * Exige `name` no corpo (padrão `true`, como sempre foi). `false`: aceita o cadastro só com
+   * e-mail e senha — para o app que pede o nome depois (ex.: um boas-vindas). Sem nome, o
+   * `display_name` da sessão sai do e-mail, igual ao do login (`getDisplayName`).
+   */
+  requireName?: boolean;
 };
 
 /**
@@ -281,7 +287,7 @@ export type RegisterHandlerOptions = {
  */
 export function createRegisterHandler(
   pgrstRpc: PgrstRpc,
-  { requireTerms = true }: RegisterHandlerOptions = {}
+  { requireTerms = true, requireName = true }: RegisterHandlerOptions = {}
 ) {
   return async function handleRegister(request: Request): Promise<Response> {
     const requestId = randomUUID();
@@ -306,7 +312,7 @@ export function createRegisterHandler(
     const acceptTerms = body.acceptTerms === true;
     const emailMasked = maskEmail(email);
 
-    if (!name || !email || !password) {
+    if ((requireName && !name) || !email || !password) {
       console.warn('[auth.register] missing_required_fields', {
         requestId,
         path: new URL(request.url).pathname,
@@ -315,7 +321,10 @@ export function createRegisterHandler(
         hasPassword: Boolean(password),
         acceptTerms,
       });
-      return NextResponse.json({ message: 'Preencha nome, email e senha.' }, { status: 400 });
+      return NextResponse.json(
+        { message: requireName ? 'Preencha nome, email e senha.' : 'Preencha e-mail e senha.' },
+        { status: 400 }
+      );
     }
 
     if (!isValidEmail(email)) {

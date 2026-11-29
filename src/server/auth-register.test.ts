@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Captcha desligado e sem ticket de conta recriada: o teste é só a regra do aceite dos termos.
+// Captcha desligado e sem ticket de conta recriada: o teste é só a regra do aceite dos termos e do nome.
 vi.mock('./captcha', () => ({ verifyCaptcha: vi.fn(async () => ({ ok: true })) }));
 vi.mock('./account/report-recreation', () => ({ safeReportAccountRecreation: vi.fn() }));
 
@@ -23,6 +23,7 @@ beforeEach(() => {
   rpc.mockClear();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'info').mockImplementation(() => {});
 });
 
 describe('createRegisterHandler — aceite dos termos', () => {
@@ -57,5 +58,50 @@ describe('createRegisterHandler — aceite dos termos', () => {
     );
     expect(res.status).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('createRegisterHandler — nome', () => {
+  const semNome = { email: dados.email, password: dados.password };
+
+  it('padrão: sem nome recusa antes do banco', async () => {
+    const res = await createRegisterHandler(rpc, { requireTerms: false })(post(semNome));
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toBe('Preencha nome, email e senha.');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('requireName: false — cadastra só com e-mail e senha (o app pede o nome depois)', async () => {
+    await createRegisterHandler(rpc, { requireTerms: false, requireName: false })(
+      post({ ...semNome, name: '   ' })
+    );
+    expect(rpc).toHaveBeenCalledWith(
+      'fun_auth__signup_bootstrap',
+      { p_login: dados.email, p_password: dados.password },
+      expect.objectContaining({ schema: 'auth' })
+    );
+  });
+
+  it('requireName: false ainda exige e-mail e senha', async () => {
+    const res = await createRegisterHandler(rpc, { requireTerms: false, requireName: false })(
+      post({ email: dados.email })
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toBe('Preencha e-mail e senha.');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('requireName: false — sem nome, a sessão usa o nome tirado do e-mail', async () => {
+    const ok = vi.fn(async (name: string) =>
+      name === 'fun_auth__signup_bootstrap'
+        ? Response.json({ ok: true })
+        : Response.json({ user_uid: 'u1', tenant_uid: 't1', tenant_type: 'PF', perms: {} })
+    );
+    process.env.JWT_SECRET ??= 'segredo-de-teste';
+    const res = await createRegisterHandler(ok, { requireTerms: false, requireName: false })(
+      post({ email: 'maria.silva@exemplo.com', password: dados.password })
+    );
+    expect(res.status).toBe(201);
+    expect((await res.json()).user.display_name).toBe('Maria Silva');
   });
 });
