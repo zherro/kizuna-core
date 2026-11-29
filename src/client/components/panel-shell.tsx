@@ -184,6 +184,11 @@ export type PanelShellBaseProps = {
   mobileMenu?: 'drawer' | 'grid';
   /** Só no menu em grade: conteúdo logo abaixo do cartão da pessoa (ex.: atalhos de situação). */
   mobileMenuTop?: ReactNode;
+  /**
+   * Rodapé fixo da barra lateral (desktop e gaveta), abaixo da lista — ex.: trocar de modo. Recebe
+   * `collapsed` para mostrar só o ícone com o menu recolhido.
+   */
+  navFooter?: (collapsed: boolean) => ReactNode;
 };
 
 export function PanelShellBase({
@@ -200,6 +205,7 @@ export function PanelShellBase({
   userProfileHref,
   mobileMenu = 'drawer',
   mobileMenuTop,
+  navFooter,
 }: PanelShellBaseProps) {
   const { user, logout } = useAuth();
   const avatarUrl = useUserAvatarUrl(user?.user_id);
@@ -447,18 +453,32 @@ export function PanelShellBase({
           <div className="mx-4 h-px bg-border" />
 
           <nav className="panel-menu-scroll flex flex-1 flex-col gap-6 overflow-y-auto px-3 py-4">
+            {/* Sessão ainda carregando: linhas no formato dos itens em vez de uma barra vazia. */}
+            {!user ? (
+              <div aria-busy="true" aria-label="Carregando o menu" className="space-y-2 px-3">
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div key={i} className="flex items-center gap-3 py-1.5">
+                    <span className="size-8 shrink-0 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
+                    <span
+                      className={cn(
+                        'h-3 w-32 animate-pulse rounded bg-muted motion-reduce:animate-none',
+                        collapsed && 'lg:hidden'
+                      )}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : null}
             {visibleNavigationGroups.map((group, groupIndex) => (
-              <div
-                key={`${groupIndex}:${group.title}`}
-                className={cn('space-y-2', groupIndex > 0 && 'border-t border-border pt-6')}
-              >
+              <div key={`${groupIndex}:${group.title}`} className="space-y-1.5">
+                {/* Título do grupo legível: sem caixa alta espaçada, mínimo de 13 px. */}
                 <p
                   className={cn(
-                    'px-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground',
+                    'font-titulo px-3 text-[0.8125rem] font-medium text-muted-foreground',
                     collapsed && 'lg:hidden'
                   )}
                 >
-                  <b>{group.title}</b>
+                  {group.title}
                 </p>
 
                 <div className="space-y-1">
@@ -472,10 +492,12 @@ export function PanelShellBase({
                         href={item.href}
                         title={collapsed ? item.title : undefined}
                         onClick={() => setMobileOpen(false)}
+                        aria-current={active ? 'page' : undefined}
                         className={cn(
-                          'flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition',
+                          'flex items-center gap-3 rounded-2xl px-3 py-2 text-sm font-medium transition',
+                          // Ativo suave (fundo da marca clarinho), no lugar da pílula cheia.
                           active
-                            ? 'bg-primary text-primary-foreground shadow-sm'
+                            ? 'bg-primary/10 text-primary'
                             : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
                           collapsed && 'justify-center lg:px-0'
                         )}
@@ -483,7 +505,7 @@ export function PanelShellBase({
                         <span
                           className={cn(
                             'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-                            active ? 'bg-primary-foreground/15' : 'bg-muted/60'
+                            active ? 'bg-primary/15 text-primary' : 'bg-muted/60'
                           )}
                         >
                           <Icon className="h-4 w-4" />
@@ -497,6 +519,10 @@ export function PanelShellBase({
               </div>
             ))}
           </nav>
+
+          {navFooter && user ? (
+            <div className="border-t border-border px-3 py-3">{navFooter(collapsed)}</div>
+          ) : null}
         </div>
       </aside>
     </>
@@ -788,7 +814,9 @@ export function PanelShellBase({
                       </span>
                     ) : null}
                   </div>
-                  <p className="truncate text-xs text-muted-foreground">{user?.subtitle}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {user?.subtitle ? subtituloLegivel(user.subtitle) : null}
+                  </p>
                 </div>
                 <button
                   type="button"
