@@ -395,8 +395,79 @@ export function useMyReview(domain: string, referenceId: string) {
 }
 
 // ---------------------------------------------------------------------------
+// useReviewEligibility — "posso avaliar? já avaliei?" (fn_review_eligibility)
+// ---------------------------------------------------------------------------
+
+export type ReviewEligibility = {
+  canReview: boolean;
+  reviewed: boolean;
+  reviewId: string | null;
+  rating: number | null;
+};
+
+/**
+ * Pergunta ao banco se o usuário logado pode avaliar `(domain, referenceId)` — a regra é a do
+ * validador do domínio (`review_domain`), a mesma que `fn_review_create` aplica. A tela só mostra
+ * o botão "Avaliar" quando `canReview`; `reviewed` mostra o "Obrigado por avaliar".
+ */
+export function useReviewEligibility(domain: string, referenceId: string) {
+  const { user } = useAuth();
+  const currentUserId = user?.user_id ?? null;
+  const [data, setData] = useState<ReviewEligibility | null>(null);
+  const [loading, setLoading] = useState(true);
+  const activeRef = useRef(true);
+
+  const reload = useCallback(async () => {
+    if (!currentUserId || !domain || !referenceId) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch(`${RESOURCE_BASE}/fn_review_eligibility`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_domain: domain, p_reference_id: referenceId }),
+        cache: 'no-store',
+      });
+      const { ok, body } = await readJson(res);
+      if (!activeRef.current) return;
+      if (!ok || !body) {
+        setData(null);
+        return;
+      }
+      const raw = unwrapRow(body) as RawRecord | null;
+      setData({
+        canReview: Boolean(raw?.can_review),
+        reviewed: Boolean(raw?.reviewed),
+        reviewId: raw?.review_id != null ? String(raw.review_id) : null,
+        rating: raw?.rating != null ? Number(raw.rating) : null,
+      });
+    } catch {
+      if (activeRef.current) setData(null);
+    } finally {
+      if (activeRef.current) setLoading(false);
+    }
+  }, [currentUserId, domain, referenceId]);
+
+  useEffect(() => {
+    activeRef.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void reload();
+    return () => {
+      activeRef.current = false;
+    };
+  }, [reload]);
+
+  return { data, loading, reload };
+}
+
+// ---------------------------------------------------------------------------
 // Imperative writes (RPC-backed)
 // ---------------------------------------------------------------------------
+
+const SAVE_FALLBACK = 'Não deu para salvar sua avaliação agora. Tente de novo em instantes.';
 
 function unwrapRow(body: RawRecord | null): unknown {
   if (!body) return null;
@@ -431,9 +502,14 @@ export async function submitReview(input: SubmitReviewInput): Promise<ReviewView
     }),
   });
   const { ok, body } = await readJson(res);
-  if (!ok) throw new Error(messageFrom(body, 'Não foi possível enviar sua avaliação.'));
+  if (!ok) {
+    // 4xx: a recusa do banco já vem em português ("Só quem contratou…", "Você já avaliou…").
+    // 5xx / rede: nada de mensagem técnica na tela.
+    if (res.status >= 500) throw new Error(SAVE_FALLBACK);
+    throw new Error(messageFrom(body, SAVE_FALLBACK));
+  }
   const parsed = coerceReview(unwrapRow(body), null);
-  if (!parsed) throw new Error('Resposta inválida ao criar a avaliação.');
+  if (!parsed) throw new Error(SAVE_FALLBACK);
   return { ...parsed, isMine: true };
 }
 

@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Star } from 'lucide-react';
+import Link from 'next/link';
+import { Loader2, X } from 'lucide-react';
 import { ModalPanel } from '../ui-better-soft/overlay/modal-panel';
-import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { useAuth } from '../../providers/auth-provider';
 import { RatingInput } from './rating-input';
@@ -21,11 +21,23 @@ type ReviewModalProps = {
   customerId: string;
   existingReview?: ReviewView | null;
   onSubmitted?: (review: ReviewView) => void;
+  /** Título da janela (padrão "Como foi o serviço?"). */
+  title?: string;
+  /** Linha de apoio sob o título (ex.: "Limpeza de ar-condicionado com Paulo"). */
+  subtitle?: string;
 };
 
 // i18n(track-e): reviews.modal.*
 const COMMENT_MAX = 1000;
+const NOTA_PALAVRA = ['', 'Ruim', 'Fraco', 'Bom', 'Muito bom', 'Excelente!'];
 
+/**
+ * Janela de avaliação (bottom sheet no celular). Uma decisão por vez: primeiro só as estrelas;
+ * escolhida a nota, aparecem os toques rápidos (tags do domínio — o bloco some se não houver
+ * nenhuma) e o comentário, ambos opcionais, e UM botão "Enviar avaliação". Toques ≥ 44 px,
+ * campo de texto 16 px (o celular não dá zoom). Quem pode avaliar é decidido no banco
+ * (`fn_review_create` → validador do domínio); a mensagem de recusa já vem em português.
+ */
 export function ReviewModal({
   open,
   onClose,
@@ -34,6 +46,8 @@ export function ReviewModal({
   customerId,
   existingReview,
   onSubmitted,
+  title,
+  subtitle,
 }: Readonly<ReviewModalProps>) {
   void customerId;
   const { user } = useAuth();
@@ -51,6 +65,7 @@ export function ReviewModal({
 
   useEffect(() => {
     if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reabrir zera o formulário
     setRating(existingReview?.rating ?? 0);
     setComment(existingReview?.comment ?? '');
     setSelectedSlugs(existingReview?.tags.map((t) => t.slug) ?? []);
@@ -66,7 +81,7 @@ export function ReviewModal({
 
   const handleSubmit = async () => {
     if (rating < 1) {
-      setError('Escolha uma nota de 1 a 5.');
+      setError('Toque nas estrelas para dar a sua nota.');
       return;
     }
     setSubmitting(true);
@@ -86,97 +101,138 @@ export function ReviewModal({
       onSubmitted?.(result);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível enviar sua avaliação.');
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não deu para salvar sua avaliação agora. Tente de novo em instantes.'
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   const unauthorized = !user;
+  const heading = title ?? (isEdit ? 'Ajustar minha avaliação' : 'Como foi o serviço?');
 
   return (
-    <ModalPanel
-      open={open}
-      onClose={onClose}
-      icon={<Star className="h-4 w-4 text-amber-500" />}
-      title={isEdit ? 'Editar minha avaliação' : 'Avaliar este serviço'}
-      description={
-        isEdit
-          ? 'Você pode ajustar a nota e o comentário dentro do prazo de edição.'
-          : 'Conte como foi sua experiência para ajudar outras pessoas.'
-      }
-      headerFixed
-      footerFixed
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={submitting}>
-            Cancelar
-          </Button>
-          <Button onClick={() => void handleSubmit()} disabled={submitting || unauthorized}>
-            {submitting ? 'Enviando...' : isEdit ? 'Salvar alterações' : 'Enviar avaliação'}
-          </Button>
-        </>
-      }
-    >
-      {/* mobile = full-height sheet (ModalPanel is already inset-y-0 / w-full below sm) */}
-      {unauthorized ? (
-        <div className="rounded-[var(--ui-radius-card-sm,0.5rem)] border-[length:var(--ui-border-w-card,1px)] border-border shadow-[shadow:var(--ui-shadow-item,0_0_#0000)] bg-muted/40 p-4 text-sm">
-          <p className="font-medium">Entre para avaliar</p>
-          <p className="mt-1 text-muted-foreground">
-            É preciso ter uma conta para deixar uma avaliação.
-          </p>
-          <a
-            href="/login"
-            className="mt-3 inline-flex text-sm font-medium text-primary underline-offset-2 hover:underline"
+    <ModalPanel open={open} onClose={onClose} anchor="bottom-sheet">
+      <div className="flex max-h-[85dvh] flex-col gap-5 overflow-y-auto" aria-label={heading}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold leading-tight">{heading}</h2>
+            {subtitle ? <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p> : null}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent"
           >
-            Ir para o login
-          </a>
+            <X className="h-5 w-5" aria-hidden />
+          </button>
         </div>
-      ) : (
-        <div className="space-y-5">
-          <div>
-            <span className="mb-1.5 block text-sm font-medium">Sua nota</span>
-            <RatingInput value={rating} onChange={setRating} size="lg" disabled={submitting} />
-          </div>
 
-          <div>
-            <span className="mb-1.5 block text-sm font-medium">
-              O que se destacou? <span className="text-muted-foreground">(opcional)</span>
-            </span>
-            {tagsLoading ? (
-              <div className="h-8 w-48 animate-pulse rounded bg-muted" aria-hidden="true" />
-            ) : selectableTags.length ? (
-              <ReviewTags tags={selectableTags} selected={selectedSlugs} onToggle={toggleTag} />
-            ) : (
-              <p className="text-xs text-muted-foreground">Nenhuma tag disponível.</p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="review-comment" className="mb-1.5 block text-sm font-medium">
-              Comentário <span className="text-muted-foreground">(opcional)</span>
-            </label>
-            <Textarea
-              id="review-comment"
-              value={comment}
-              maxLength={COMMENT_MAX}
-              disabled={submitting}
-              rows={4}
-              onChange={(event) => setComment(event.target.value)}
-              placeholder="Descreva com detalhes como foi o atendimento, o prazo, a qualidade..."
-            />
-            <span className="mt-1 block text-right text-xs text-muted-foreground">
-              {comment.length}/{COMMENT_MAX}
-            </span>
-          </div>
-
-          {error ? (
-            <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {error}
+        {unauthorized ? (
+          <div className="rounded-xl bg-muted/50 p-4 text-sm">
+            <p className="font-medium">Entre para avaliar</p>
+            <p className="mt-1 text-muted-foreground">
+              É preciso entrar na sua conta para deixar uma avaliação.
             </p>
-          ) : null}
-        </div>
-      )}
+            <Link
+              href="/login"
+              className="mt-3 inline-flex min-h-11 items-center font-medium text-primary underline-offset-2 hover:underline"
+            >
+              Ir para o login
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-col items-center gap-1">
+              <RatingInput
+                value={rating}
+                onChange={(n) => {
+                  setRating(n);
+                  setError('');
+                }}
+                size="lg"
+                disabled={submitting}
+                label="Sua nota, de 1 a 5 estrelas"
+              />
+              <p className="min-h-6 text-base font-semibold" aria-live="polite">
+                {rating > 0 ? (
+                  NOTA_PALAVRA[rating]
+                ) : (
+                  <span className="font-normal text-muted-foreground">Toque nas estrelas</span>
+                )}
+              </p>
+            </div>
+
+            {rating > 0 ? (
+              <>
+                {!tagsLoading && selectableTags.length > 0 ? (
+                  <div>
+                    <span className="mb-2 block text-sm font-medium">
+                      O que se destacou? <span className="text-muted-foreground">(opcional)</span>
+                    </span>
+                    <ReviewTags
+                      tags={selectableTags}
+                      selected={selectedSlugs}
+                      onToggle={toggleTag}
+                    />
+                  </div>
+                ) : null}
+
+                <div>
+                  <label htmlFor="review-comment" className="mb-2 block text-sm font-medium">
+                    Quer contar mais? <span className="text-muted-foreground">(opcional)</span>
+                  </label>
+                  <Textarea
+                    id="review-comment"
+                    value={comment}
+                    maxLength={COMMENT_MAX}
+                    disabled={submitting}
+                    rows={3}
+                    className="text-base"
+                    onChange={(event) => setComment(event.target.value)}
+                    placeholder="Ex.: chegou na hora, explicou tudo e deixou limpo."
+                  />
+                  {comment.length > COMMENT_MAX - 100 ? (
+                    <span className="mt-1 block text-right text-xs text-muted-foreground">
+                      {comment.length}/{COMMENT_MAX}
+                    </span>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+
+            {error ? (
+              <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => void handleSubmit()}
+                disabled={submitting || rating < 1}
+                className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-base font-bold text-primary-foreground transition active:scale-[0.98] disabled:opacity-50"
+              >
+                {submitting ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}
+                {submitting ? 'Enviando…' : isEdit ? 'Salvar' : 'Enviar avaliação'}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={submitting}
+                className="h-11 w-full rounded-2xl text-sm font-medium text-muted-foreground transition hover:bg-accent"
+              >
+                Agora não
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </ModalPanel>
   );
 }

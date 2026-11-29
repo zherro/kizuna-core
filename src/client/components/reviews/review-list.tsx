@@ -17,6 +17,8 @@ type ReviewListProps = {
   includeAllStatuses?: boolean;
   renderItemActions?: (review: ReviewView) => ReactNode;
   className?: string;
+  /** Texto do estado vazio (só avalia quem contratou — não dá para "ser o primeiro" sem pedido). */
+  emptyDescription?: string;
 };
 
 // i18n(track-e): reviews.list.*
@@ -53,6 +55,7 @@ export function ReviewList({
   includeAllStatuses = false,
   renderItemActions,
   className,
+  emptyDescription,
 }: Readonly<ReviewListProps>) {
   const list = useReviewList(domain, referenceId, {
     filter,
@@ -111,7 +114,10 @@ export function ReviewList({
       ) : list.items.length === 0 ? (
         <div className="rounded-[var(--ui-radius-card,1rem)] border-[length:var(--ui-border-w-card,1px)] border-border shadow-[shadow:var(--ui-shadow-item,0_0_#0000)] bg-card p-8 text-center">
           <p className="text-sm font-medium">Ainda não há avaliações</p>
-          <p className="mt-1 text-sm text-muted-foreground">Seja o primeiro a avaliar.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {emptyDescription ??
+              'Quando alguém contratar e o serviço for feito, a avaliação aparece aqui.'}
+          </p>
         </div>
       ) : (
         <>

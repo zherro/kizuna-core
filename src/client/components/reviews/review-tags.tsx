@@ -51,7 +51,8 @@ export function ReviewTags({
             onClick={() => onToggle(tag.slug)}
             className={cn(
               base,
-              'cursor-pointer',
+              // toque de dedo: 44 px de altura, texto legível
+              'min-h-11 cursor-pointer px-4 text-sm',
               isSelected
                 ? 'bg-primary text-primary-foreground'
                 : 'bg-background text-foreground hover:bg-accent'

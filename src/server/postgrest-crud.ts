@@ -25,10 +25,13 @@ function parsePgError(payload: unknown) {
   // 23505 = unique_violation — PostgREST's raw message ("duplicate key value violates unique
   // constraint ...") isn't something to show a user, so translate it generically. Specific forms
   // (e.g. displayName) can still show a more targeted message from `details` if they need to.
+  // A RAISE ... USING ERRCODE = 'unique_violation' de uma RPC já traz mensagem própria em
+  // português ("Você já avaliou este serviço.") — só a mensagem crua do Postgres é traduzida.
+  const rawMessage = json?.message as string | undefined;
   const message =
-    code === '23505'
+    code === '23505' && (!rawMessage || /duplicate key|unique constraint/i.test(rawMessage))
       ? 'Já existe um registro com esse valor. Verifique os campos que precisam ser únicos.'
-      : ((json?.message as string | undefined) ?? 'Erro ao processar requisicao no PostgREST.');
+      : (rawMessage ?? 'Erro ao processar requisicao no PostgREST.');
 
   return { message, details };
 }

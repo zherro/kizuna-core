@@ -143,6 +143,15 @@ follow-ups (`0002_*.sql`, …) for data seeds or later migrations; the installer
   Reads open to `anon` (published only). Permissions: `reviews.moderate`, `reviews.manage_tags`
   (catalog only). No content seeded — a project seeds its own tags (e.g. foco-total's
   `db/extras/reviews_tags_seed.sql`) and the `domain`s it supports (v1: `'service'`).
+  `0002_review_domains.sql` (v1.1.0): **only who hired reviews**. `review_domain (domain,
+  validator)` — a project registers each domain with `fn_review_domain_register(domain,
+  'schema.fn(text,uuid)')`; the validator `(reference_id, user) RETURNS TABLE (tenant_id, owner_id)`
+  returns one row when the user may review. `service` ships registered with
+  `fn_review_validate_service` (client of a `pedidos` order with that listing `concluido`; no
+  pedidos plugin = nobody reviews, fail-closed). `fn_review_create` and
+  `fn_review_moderation_request` become SECURITY DEFINER (the only write path: no INSERT grant,
+  UPDATE only on `rating, comment`), `reviews.owner_id` stores who was reviewed (per-person rating,
+  owner-based "request review"), and `fn_review_eligibility(domain, ref)` answers "can I review?".
 - `system_config/` — generic key/value config bag (`auth.system_config`: `key` text PK, `value`
   jsonb). Mechanism only — which keys exist and the shape of their jsonb value is a consuming
   project's business decision, not this plugin's. Read-open to any session (a config flag isn't

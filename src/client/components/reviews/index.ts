@@ -16,11 +16,13 @@ export {
   useReviewList,
   useReviewTags,
   useMyReview,
+  useReviewEligibility,
   submitReview,
   requestModeration,
   moderateReview,
   coerceReview,
 } from './use-reviews';
+export type { ReviewEligibility } from './use-reviews';
 
 export type {
   ReviewStatus,
