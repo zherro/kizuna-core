@@ -34,6 +34,26 @@ describe('runSkill', () => {
     expect(skill.loadContext).toHaveBeenCalled();
   });
 
+  it('prazo e raciocínio vêm da skill (thinking off, timeoutMs próprio)', async () => {
+    readSystemConfig.mockResolvedValue({});
+    generateStructured.mockResolvedValue({ x: 1 });
+    registerSkill({ ...skill, key: 'rapida', thinking: 'off', timeoutMs: 9000 } as never);
+    const r = await runSkill('rapida', {}, { userId: 'u', tenantId: 't' });
+    const req = generateStructured.mock.calls[0][0];
+    expect(req.timeoutMs).toBe(9000);
+    expect(req.thinking).toBe('off');
+    expect(typeof r.durationMs).toBe('number');
+  });
+
+  it('sem nada na skill: AI_TIMEOUT_MS (18 s) e raciocínio padrão', async () => {
+    readSystemConfig.mockResolvedValue({});
+    generateStructured.mockResolvedValue({ x: 1 });
+    await runSkill('demo', {}, { userId: 'u', tenantId: 't' });
+    const req = generateStructured.mock.calls[0][0];
+    expect(req.timeoutMs).toBe(18000);
+    expect(req.thinking).toBeUndefined();
+  });
+
   it('contexto desligado → AiUnavailableError blocked', async () => {
     readSystemConfig.mockResolvedValue({ demo: false });
     await expect(runSkill('demo', {}, { userId: 'u', tenantId: 't' })).rejects.toMatchObject({

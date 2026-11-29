@@ -40,7 +40,11 @@ export function createImagesStep(profiles?: StepProfiles<ImagesProfile>): Wizard
     key: 'images',
     label: 'Fotos',
     Component: createStepImages(profiles),
-    enabled: (ctx) => ctx.resourceId != null,
+    // Em `create` já conta desde o início (a linha nasce no `category`, antes deste passo): o
+    // total "Passo N de T" não pula de 5 para 7 no meio do cadastro.
+    enabled: (ctx) => ctx.resourceId != null || ctx.mode === 'create',
+    // Foto continua obrigatória para o prestador (create/edit). Na revisão não trava: anúncio
+    // sem foto é motivo para recusar, e o revisor decide de qualquer passo (`reviewDecision`).
     canContinue: (ctx) => (ctx.state.imageIds ?? []).length > 0,
     // Persistence happens inside ImageGalleryManager's `onPersist` → ctx.persistExtras.
   };

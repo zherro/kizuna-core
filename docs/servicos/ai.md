@@ -69,6 +69,15 @@ false` (de `GET /api/ai/status`) mostra um aviso de chave ausente.
 | `GEMINI_MODEL`   | —       | usado só quando `ai_assistant.model` não está setado (`resolveModel`: system_config → env → `gemini-3.6-flash`) |
 | `AI_TIMEOUT_MS`  | `18000` | timeout de uma chamada                                                                                          |
 
+**Raciocínio e prazo por skill.** Uma `AiSkill` pode declarar `thinking: 'off'` (sem raciocínio do
+modelo — para conversa curta em tela) e `timeoutMs` (prazo próprio; sem ele vale `AI_TIMEOUT_MS`).
+O `runSkill` repassa os dois no `req` e devolve `durationMs` (tempo da chamada) para o app
+registrar. No Gemini, `'off'` vira a forma que cada família aceita (`geminiThinkingConfig`): 3.x →
+`thinkingLevel: 'minimal'` (pro: `'low'`; **`thinkingBudget: 0` dá 400 no 3.x**), 2.5 →
+`thinkingBudget: 0` (pro: 128), 2.0/1.5 → sem `thinkingConfig`. Se o modelo ainda responder 400,
+o provider tenta uma vez sem `thinkingConfig`. Sem `thinking`, o pedido segue com o orçamento de
+512 de sempre.
+
 A chave de API **nunca** entra em `system_config`: vem de env ou da tabela `ai_credentials` (cifrada). `GET /api/ai/status` devolve `{ configured, provider }`, nunca a chave.
 
 | Var | Nota |

@@ -42,7 +42,7 @@ async function saveTitleAndCategory(ctx: WizardStepContext<ServiceWizardState>):
     title,
     ...(categoryId ? { categoryGroupId: groupId, categoryId } : {}),
   });
-  if (!r.ok || !r.item) throw new Error('Nao foi possivel salvar o servico.');
+  if (!r.ok || !r.item) throw new Error('Não foi possível salvar o anúncio.');
   if (!categoryId) return;
 
   const serviceId = String(r.item.id);
@@ -124,7 +124,12 @@ export const SERVICE_WIZARD_STEPS: Record<string, WizardStep<ServiceWizardState>
     label: 'Status',
     Component: StepModeration,
     enabled: (ctx) => ctx.mode === 'review',
-    canContinue: (ctx) => Boolean(ctx.state.decision),
+    // Único passo que valida na revisão (os de conteúdo nunca travam o revisor — ver
+    // `reviewDecision` em wizard/types.ts). Recusar exige o motivo: é o que o prestador vê.
+    reviewDecision: true,
+    canContinue: (ctx) =>
+      Boolean(ctx.state.decision) &&
+      (ctx.state.decision !== 'rejected' || Boolean(ctx.state.rejectionReason)),
     persist: async (ctx) => {
       const serviceId = ctx.resourceId;
       if (serviceId == null) throw new Error('Servico sem id para moderar.');

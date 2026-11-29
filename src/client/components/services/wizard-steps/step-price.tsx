@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useAppPreferences } from '../../../providers/app-preferences-provider';
 import { Button } from '../../ui/button';
-import { CurrencyInput } from '../../ui/currency-input';
+import { CurrencyInput, formatBRL } from '../../ui/currency-input';
 import type { WizardEntities, WizardStep, WizardStepProps } from '../../wizard/types';
 import { PRICE_UNIT_LABEL } from '../service-labels';
 import {
@@ -25,6 +25,18 @@ import { StepHint } from './step-hint';
 
 
 type PriceOptionMessages = Record<string, { title?: string; description?: string } | undefined>;
+
+/** Abaixo disto (em reais) o passo pergunta "é isso mesmo?" — quase sempre é erro de digitação. */
+export const LOW_PRICE_WARNING = 10;
+
+/** `messages.wizard.price.lowPrice` com `{valor}` → texto; sem a mensagem, o padrão do core. */
+export function lowPriceText(template: string | undefined, value: number): string {
+  const valor = `R$ ${formatBRL(value)}`;
+  return (template ?? 'É isso mesmo? {valor}. Se o certo for mais, apague e digite de novo.').replace(
+    '{valor}',
+    valor
+  );
+}
 
 /** Perfil que vale agora: categoria → grupo → custom global → padrão do core. */
 export function resolvePriceProfile(
@@ -145,6 +157,14 @@ export function createStepPrice(profiles?: StepProfiles<PriceProfile>) {
                 {t.price.agree}
               </Button>
             </div>
+            {!toAgree && startingPrice > 0 && startingPrice < LOW_PRICE_WARNING ? (
+              <StepHint tone="warning">
+                {lowPriceText(
+                  (t.price as { lowPrice?: string }).lowPrice,
+                  startingPrice
+                )}
+              </StepHint>
+            ) : null}
             {isQuote ? <StepHint tone="info">{t.price.quoteHint}</StepHint> : null}
           </div>
         ) : null}

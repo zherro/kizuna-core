@@ -11,8 +11,9 @@ import type { WizardConversationView } from './use-wizard-conversation';
  */
 export function NaviLayer({ conv }: { conv: WizardConversationView }) {
   if (conv.endedMidway) {
+    // Aviso no fluxo (não gruda no rodapé): fica no fim da coluna, sem cobrir botão nenhum.
     return (
-      <p className="wz-navi-dock mx-auto mt-6 w-full max-w-2xl rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+      <p className="mx-auto mt-6 w-full max-w-2xl rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
         A Naví saiu do ar. Pode continuar preenchendo na mão — o que ela já respondeu está salvo.
       </p>
     );
@@ -34,9 +35,8 @@ export function NaviLayer({ conv }: { conv: WizardConversationView }) {
     );
   }
 
-  return (
-    <div className="mt-6">
-      <NaviDock conv={conv} />
-    </div>
-  );
+  // Sem invólucro: o `sticky` do dock só funciona com a coluna dos passos como bloco de
+  // contenção (dentro de um <div> do próprio tamanho ele nunca grudava — rolava junto e passava
+  // por cima da barra fixa do rodapé).
+  return <NaviDock conv={conv} className="mt-6" />;
 }

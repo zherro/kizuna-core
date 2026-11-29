@@ -66,6 +66,14 @@ export interface WizardStep<S = Record<string, unknown>> {
    *  já aplica a resposta E avança — sem round-trip extra só pra confirmar. Pensado pra passos
    *  de resposta única e já-decidida (ex.: escolher um dos títulos sugeridos). */
   conversationQuickConfirm?: boolean;
+  /**
+   * Passo onde o revisor decide (`mode === 'review'`). Em `review`, SÓ passos com esta marca
+   * validam (`canContinue`); os demais nunca travam o avanço — o revisor confere o que o autor
+   * mandou, e um dado faltando (ex.: anúncio sem foto) é motivo para recusar, não para prender o
+   * revisor no passo. O wizard mostra um atalho "Decidir" que pula direto para este passo, e em
+   * `review` os outros passos só regravam quando o revisor mudou algo neles.
+   */
+  reviewDecision?: boolean;
 }
 
 export type WizardStepInput<S = Record<string, unknown>> =

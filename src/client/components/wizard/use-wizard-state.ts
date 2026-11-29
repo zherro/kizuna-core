@@ -42,6 +42,27 @@ export interface UseWizardStateReturn<S> {
   finish: () => Promise<{ ok: boolean; href: string | null }>;
 }
 
+/**
+ * O passo deixa seguir? Em `review` só o passo de decisão (`reviewDecision`) valida — os de
+ * conteúdo nunca travam o revisor por um dado que o autor não preencheu.
+ */
+export function stepAllows<S>(step: WizardStep<S> | undefined, ctx: WizardStepContext<S>): boolean {
+  if (!step?.canContinue) return true;
+  if (ctx.mode === 'review' && !step.reviewDecision) return true;
+  return step.canContinue(ctx);
+}
+
+/** Igualdade rasa por chave (valores comparados por JSON) — "o revisor mexeu neste passo?". */
+function sameState(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  if (a === b) return true;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    if (a[k] === b[k]) continue;
+    if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) return false;
+  }
+  return true;
+}
+
 export function useWizardState<S extends Record<string, unknown>>(
   opts: UseWizardStateOptions<S>
 ): UseWizardStateReturn<S> {
@@ -56,6 +77,12 @@ export function useWizardState<S extends Record<string, unknown>>(
   const [resourceId, setResourceId] = useState<string | null>(initialResourceId);
 
   const touchedRef = useRef<Set<keyof S>>(new Set());
+  /** Estado ao entrar no passo atual — em `review`, passo sem mudança não regrava. */
+  const [entry, setEntry] = useState<{ index: number; state: S }>({ index: 0, state: initialState });
+  /** Avanço pendente: a chave do passo de onde saímos. O índice do próximo é resolvido no render
+   * seguinte, pela CHAVE — a lista pode crescer no meio do avanço (ex.: o `category` cria a linha
+   * e `images`/`dynamic-form` passam a existir) e o "próximo por posição" ficava errado. */
+  const [advanceFrom, setAdvanceFrom] = useState<string | null>(null);
 
   const persisterRef = useRef<ResourcePersister<S> | null>(null);
   if (persisterRef.current === null) {
@@ -129,10 +156,22 @@ export function useWizardState<S extends Record<string, unknown>>(
 
   const steps = useMemo(() => resolveSteps(config, ctx), [config, ctx]);
 
+  // Avanço pendente → o passo seguinte ao de onde saímos, achado pela chave na lista ATUAL.
+  if (advanceFrom !== null) {
+    const from = steps.findIndex((s) => s.key === advanceFrom);
+    const base = from >= 0 ? from : currentIndex;
+    const target = Math.min(base + 1, Math.max(0, steps.length - 1));
+    setAdvanceFrom(null);
+    if (target !== currentIndex) setCurrentIndex(target);
+  }
+
   // clamp if the enabled() list shrank mid-flow
   const clampedIndex = steps.length > 0 ? Math.min(currentIndex, steps.length - 1) : 0;
   if (clampedIndex !== currentIndex) {
     setCurrentIndex(clampedIndex);
+  }
+  if (entry.index !== clampedIndex) {
+    setEntry({ index: clampedIndex, state });
   }
 
   // "highest index reached" — bump during render (sanctioned pattern)
@@ -143,11 +182,20 @@ export function useWizardState<S extends Record<string, unknown>>(
 
   const currentStep: WizardStep<S> | undefined = steps[clampedIndex];
   const isLastStep = clampedIndex >= steps.length - 1;
-  const canContinue = currentStep?.canContinue ? currentStep.canContinue(ctx) : true;
+  const canContinue = stepAllows(currentStep, ctx);
 
   const runStepPersist = useCallback(
     async (step: WizardStep<S> | undefined): Promise<boolean> => {
       if (!step?.persist) return true;
+      // Revisão: o revisor só confere — passo que ele não mexeu não regrava (e não trava num
+      // dado incompleto do autor, ex. um formulário que o prestador deixou pela metade).
+      if (
+        ctx.mode === 'review' &&
+        !step.reviewDecision &&
+        sameState(entry.state, ctx.state)
+      ) {
+        return true;
+      }
       setSubmitting(true);
       try {
         setError('');
@@ -160,7 +208,7 @@ export function useWizardState<S extends Record<string, unknown>>(
         setSubmitting(false);
       }
     },
-    [ctx]
+    [ctx, entry.state]
   );
 
   const goBack = useCallback(() => {
@@ -170,11 +218,11 @@ export function useWizardState<S extends Record<string, unknown>>(
 
   const goContinue = useCallback(async () => {
     if (!currentStep) return;
-    if (currentStep.canContinue && !currentStep.canContinue(ctx)) return;
+    if (!stepAllows(currentStep, ctx)) return;
     const ok = await runStepPersist(currentStep);
     if (!ok) return;
-    setCurrentIndex((i) => (i < steps.length - 1 ? i + 1 : i));
-  }, [currentStep, ctx, runStepPersist, steps.length]);
+    setAdvanceFrom(currentStep.key);
+  }, [currentStep, ctx, runStepPersist]);
 
   const jumpTo = useCallback(
     async (target: number, opts?: { force?: boolean }) => {
@@ -183,7 +231,7 @@ export function useWizardState<S extends Record<string, unknown>>(
       if (target > furthestIndex && !opts?.force) return;
       if (target > clampedIndex) {
         // Avançar pelo trilho obedece a mesma regra do Continuar; `force` (atalho de dev) pula sem validar.
-        if (!opts?.force && currentStep?.canContinue && !currentStep.canContinue(ctx)) return;
+        if (!opts?.force && !stepAllows(currentStep, ctx)) return;
         const ok = await runStepPersist(currentStep);
         if (!ok) return;
       }
@@ -193,10 +241,11 @@ export function useWizardState<S extends Record<string, unknown>>(
   );
 
   const finish = useCallback(async (): Promise<{ ok: boolean; href: string | null }> => {
+    if (!stepAllows(currentStep, ctx)) return { ok: false, href: null };
     const ok = await runStepPersist(currentStep);
     if (!ok) return { ok, href: null };
     return { ok, href: config.finishHrefByMode?.[mode] ?? null };
-  }, [runStepPersist, currentStep, config, mode]);
+  }, [runStepPersist, currentStep, ctx, config, mode]);
 
   return {
     ctx,

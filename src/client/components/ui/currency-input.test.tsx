@@ -2,24 +2,45 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { CurrencyInput, formatBRL, parseBRL } from './currency-input';
+import { CurrencyInput, formatBRL, formatBRLEditable, parseBRL } from './currency-input';
 
 afterEach(cleanup);
 
-describe('máscara BR (entra pela direita)', () => {
-  it('formatBRL e parseBRL', () => {
-    expect(formatBRL(1234.5)).toBe('1.234,50');
-    expect(formatBRL(0.05)).toBe('0,05');
-    expect(parseBRL('1.234,50')).toBe(1234.5);
-    expect(parseBRL('5')).toBe(0.05);
+describe('valor em reais (digitado como no papel)', () => {
+  it('parseBRL: dígitos são reais, vírgula separa os centavos', () => {
+    expect(parseBRL('180')).toBe(180);
+    expect(parseBRL('180,50')).toBe(180.5);
+    expect(parseBRL('180,5')).toBe(180.5);
+    expect(parseBRL('180,')).toBe(180);
+    expect(parseBRL('12')).toBe(12);
+    expect(parseBRL('0,99')).toBe(0.99);
     expect(parseBRL('')).toBe(0);
-    // ignora tudo que não é dígito e limita o tamanho
-    expect(parseBRL('R$ 12a,3')).toBe(1.23);
-    expect(parseBRL('9'.repeat(20))).toBe(9999999999.99);
+    expect(parseBRL('abc')).toBe(0);
   });
 
-  function Harness({ onValue }: { onValue?: (v: number) => void }) {
-    const [value, setValue] = useState(0);
+  it('parseBRL: ponto de milhar e ponto decimal de teclado sem vírgula', () => {
+    expect(parseBRL('1.500')).toBe(1500);
+    expect(parseBRL('1.234,50')).toBe(1234.5);
+    expect(parseBRL('1.234.567')).toBe(1234567);
+    expect(parseBRL('180.50')).toBe(180.5);
+    expect(parseBRL('180.5')).toBe(180.5);
+    expect(parseBRL('R$ 99,9')).toBe(99.9);
+    // centavos além de 2 dígitos são descartados; reais limitados a 12 dígitos
+    expect(parseBRL('10,999')).toBe(10.99);
+    expect(parseBRL('9'.repeat(20))).toBe(999999999999);
+  });
+
+  it('formatBRL e formatBRLEditable', () => {
+    expect(formatBRL(1234.5)).toBe('1.234,50');
+    expect(formatBRL(180)).toBe('180,00');
+    expect(formatBRLEditable(180)).toBe('180');
+    expect(formatBRLEditable(180.5)).toBe('180,50');
+    expect(formatBRLEditable(1500)).toBe('1500');
+    expect(formatBRLEditable(0)).toBe('');
+  });
+
+  function Harness({ onValue, initial = 0 }: { onValue?: (v: number) => void; initial?: number }) {
+    const [value, setValue] = useState(initial);
     return (
       <CurrencyInput
         aria-label="valor"
@@ -32,23 +53,47 @@ describe('máscara BR (entra pela direita)', () => {
     );
   }
 
-  it('digitar empurra os dígitos e o backspace apaga do fim', () => {
+  it('"180" vira R$ 180,00 (não R$ 1,80) e formata ao sair do campo', () => {
     const onValue = vi.fn();
     render(<Harness onValue={onValue} />);
     const input = screen.getByLabelText('valor') as HTMLInputElement;
+    expect(input.inputMode).toBe('decimal');
 
-    // digita 1, 2, 3, 4, 5 (o navegador entrega o texto atual + o novo dígito)
-    for (const next of ['1', '0,12', '1,23', '12,34', '123,45']) {
+    fireEvent.focus(input);
+    for (const next of ['1', '18', '180']) {
       fireEvent.change(input, { target: { value: next } });
     }
-    expect(input.value).toBe('123,45');
+    expect(input.value).toBe('180');
+    expect(onValue).toHaveBeenLastCalledWith(180);
 
-    // backspace: o navegador remove o último caractere do texto mostrado ("123,4")
-    fireEvent.change(input, { target: { value: '123,4' } });
-    expect(input.value).toBe('12,34');
-    fireEvent.change(input, { target: { value: '12,3' } });
-    expect(input.value).toBe('1,23');
-    expect(onValue).toHaveBeenLastCalledWith(1.23);
+    fireEvent.blur(input);
+    expect(input.value).toBe('180,00');
+  });
+
+  it('"180,50" vira R$ 180,50; backspace apaga só o último caractere', () => {
+    const onValue = vi.fn();
+    render(<Harness onValue={onValue} />);
+    const input = screen.getByLabelText('valor') as HTMLInputElement;
+    fireEvent.focus(input);
+    for (const next of ['1', '18', '180', '180,', '180,5', '180,50']) {
+      fireEvent.change(input, { target: { value: next } });
+    }
+    expect(input.value).toBe('180,50');
+    expect(onValue).toHaveBeenLastCalledWith(180.5);
+
+    fireEvent.change(input, { target: { value: '180,5' } });
+    expect(input.value).toBe('180,5');
+    expect(onValue).toHaveBeenLastCalledWith(180.5);
+    fireEvent.change(input, { target: { value: '18' } });
+    expect(onValue).toHaveBeenLastCalledWith(18);
+  });
+
+  it('ao focar um valor salvo, mostra o número editável', () => {
+    render(<Harness initial={250} />);
+    const input = screen.getByLabelText('valor') as HTMLInputElement;
+    expect(input.value).toBe('250,00');
+    fireEvent.focus(input);
+    expect(input.value).toBe('250');
   });
 
   it('desabilitado não recebe digitação', () => {

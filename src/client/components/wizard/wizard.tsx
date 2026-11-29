@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Gavel } from 'lucide-react';
 import { useWizardState } from './use-wizard-state';
 import { WizardShell } from './wizard-shell';
 import { WizardScrollShell } from './wizard-scroll-shell';
@@ -273,7 +274,26 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
   const devJump = process.env.NODE_ENV !== 'production';
   const progress = totalSteps > 1 ? Math.round((currentIndex / (totalSteps - 1)) * 100) : 100;
   const railSteps = steps.map((s) => ({ label: s.label }));
-  const continueLabel = mode === 'edit' ? 'Salvar e continuar' : 'Continuar';
+  // Pelo modo de ENTRADA: um cadastro novo vira `edit` quando a linha nasce (no meio do
+  // preenchimento) e o botão trocava de "Continuar" para "Salvar e continuar" — parecia outra tela.
+  const continueLabel = modeProp === 'edit' ? 'Salvar e continuar' : 'Continuar';
+
+  // Revisão: atalho "Decidir" em qualquer passo — o revisor não precisa passar por todos para
+  // aprovar ou recusar (ex.: anúncio sem foto, que antes prendia no passo Fotos).
+  const decisionIndex = mode === 'review' ? steps.findIndex((s) => s.reviewDecision) : -1;
+  const decideLabel =
+    (messages.wizard as { moderation?: { decide?: string } }).moderation?.decide ?? 'Decidir';
+  const decideControl =
+    decisionIndex >= 0 && decisionIndex !== currentIndex ? (
+      <Button
+        size="sm"
+        onClick={() => void jumpTo(decisionIndex)}
+        disabled={submitting}
+        data-wz-decide
+      >
+        <Gavel className="mr-1 h-4 w-4" /> {decideLabel}
+      </Button>
+    ) : undefined;
   const modeLabel = modeLabels?.[mode] ?? DEFAULT_MODE_LABELS[mode];
 
   const leave = onExit ?? (() => router.push(config.finishHrefByMode?.[mode] ?? '/painel'));
@@ -322,10 +342,11 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
   // affordances (when any) still go to the header slot, without label nor Cancelar.
   const compact = header === 'compact';
   const chrome = mobile ? null : compact ? (
-    layoutToggle || assistControl ? (
+    layoutToggle || assistControl || decideControl ? (
       <WizardHeaderPortal compact>
         {layoutToggle}
         {assistControl}
+        {decideControl}
       </WizardHeaderPortal>
     ) : null
   ) : (
@@ -335,6 +356,7 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
       </span>
       {layoutToggle}
       {assistControl}
+      {decideControl}
       <Button variant="ghost" size="sm" onClick={exit}>
         Cancelar
       </Button>
@@ -344,10 +366,11 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
   // Mobile: a chrome vai no cabeçalho do formulário (o do painel some no modo imersivo) — num
   // lugar só, nunca nos dois. No `bar` o Cancelar não está no rodapé, então vem junto.
   const topBarExtra =
-    mobile && (layoutToggle || assistControl || !compact) ? (
+    mobile && (layoutToggle || assistControl || decideControl || !compact) ? (
       <>
         {layoutToggle}
         {assistControl}
+        {decideControl}
         {compact ? null : (
           <Button variant="ghost" size="sm" onClick={exit}>
             Cancelar
@@ -391,6 +414,7 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
         showContinue
         continueLabel={continueLabel}
         canContinue={canContinue}
+        finishBlocked={!canContinue}
         submitting={submitting}
         error={error}
         onBack={goBack}

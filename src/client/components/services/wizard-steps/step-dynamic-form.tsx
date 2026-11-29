@@ -135,8 +135,17 @@ export function createDynamicFormStep(
     label: 'Formulário',
     Component: Step,
     enabled: (ctx) => {
+      const hasForm = (c: ServiceCategory | undefined) => Boolean(String(c?.formKey ?? '').trim());
+      const creating = ctx.mode === 'create';
+      if (ctx.resourceId == null && !creating) return false;
       const cat = dynamicFormCategory(ctx);
-      return Boolean(String(cat?.formKey ?? '').trim()) && ctx.resourceId != null;
+      if (cat) return hasForm(cat);
+      // Criando, sem categoria ainda: conta o passo se alguma categoria tem formulário (quase
+      // todas) — o total "Passo N de T" não pula ao escolher a categoria / criar a linha.
+      if (creating && !ctx.state.categoryId) {
+        return ((ctx.entities.categories as ServiceCategory[] | undefined) ?? []).some(hasForm);
+      }
+      return false;
     },
     canContinue: (ctx) => {
       if (ctx.state.dynamicFormValid === false) return false;
@@ -152,7 +161,10 @@ export function createDynamicFormStep(
       // Oculto: não manda a chave — o baseline (registro carregado) já carrega o valor atual.
       if (mode !== 'hidden') await ctx.persist({ expiresAt: ctx.state.expiresAt ?? null });
       const ok = (await getDynamicFormHolder(ctx).current?.persist()) ?? false;
-      if (!ok) throw new Error('Nao foi possivel salvar as respostas do formulario.');
+      // Na revisão, respostas incompletas do prestador não prendem o revisor (ele recusa se for o caso).
+      if (!ok && ctx.mode !== 'review') {
+        throw new Error('Não foi possível salvar as respostas do formulário.');
+      }
     },
   };
 }

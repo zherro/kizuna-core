@@ -22,6 +22,8 @@ export interface RunSkillResult<O> {
   provider: string;
   model: string | null;
   usage: AiUsage | null;
+  /** Tempo da chamada ao provedor (ms), sem contar carregar contexto — para medir e registrar. */
+  durationMs?: number;
 }
 
 export async function runSkill<I, O>(
@@ -61,9 +63,11 @@ export async function runSkill<I, O>(
     systemPrompt,
     contents,
     schema: skill.schema,
-    timeoutMs: Number(process.env.AI_TIMEOUT_MS ?? 18000) || 18000,
+    timeoutMs: skill.timeoutMs ?? (Number(process.env.AI_TIMEOUT_MS ?? 18000) || 18000),
     temperature: opts?.temperature ?? 0.2,
+    ...(skill.thinking ? { thinking: skill.thinking } : {}),
   };
+  const startedAt = Date.now();
   let raw: Record<string, unknown>;
   let usage: AiUsage | null = null;
   let model: string | null = provider.model ?? null;
@@ -80,5 +84,6 @@ export async function runSkill<I, O>(
     provider: provider.id,
     model,
     usage,
+    durationMs: Date.now() - startedAt,
   };
 }

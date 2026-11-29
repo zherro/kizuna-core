@@ -156,18 +156,18 @@ export const SERVICE_WIZARD_INITIAL_STATE: ServiceWizardState = {
 /** Enum display labels moved to `./service-labels`; re-exported for back-compat. */
 export { SERVICE_STATUS_LABEL, SERVICE_LOCATION_LABEL, PRICE_UNIT_LABEL } from './service-labels';
 
-/** Curated subset of `price_unit` shown in the service wizard — the SAME list for every group and
- * category. O enum no banco continua com o conjunto completo; aqui ficam só as opções do nicho de
- * eventos, com rótulo/《ajuda》na linguagem do nicho. */
+/** Formas de cobrança do wizard (subconjunto curado de `price_unit`) com rótulo/ajuda GENÉRICOS —
+ * servem a qualquer área (casa, limpeza, aulas…). O enum no banco tem o conjunto completo. O
+ * projeto troca a lista e os textos por grupo/categoria via `stepProfiles.price` (`textKey` →
+ * `messages.wizard.price.options`) — ex.: as formas de cobrar de festa (cachê, diária de salão)
+ * só nos grupos de eventos. Antes esta lista era a do nicho de eventos para TODAS as áreas, e o
+ * técnico de ar-condicionado só via "cachê do show" e "hora de DJ". */
 export const SERVICE_PRICE_UNIT_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
-  { value: 'day', label: 'Por diária', hint: 'Locação por dia — espaço, mesas, tenda, som' },
-  {
-    value: 'service',
-    label: 'Por apresentação / evento',
-    hint: 'Cachê fechado do show ou do serviço',
-  },
-  { value: 'hour', label: 'Por hora', hint: 'Ex.: 2h de show, hora de DJ' },
-  { value: 'unit', label: 'Por pessoa / unidade', hint: 'Ex.: buffet por convidado' },
+  { value: 'service', label: 'Por serviço', hint: 'Preço fechado por serviço feito' },
+  { value: 'visit', label: 'Por visita', hint: 'Valor da visita ou do atendimento' },
+  { value: 'hour', label: 'Por hora', hint: 'Valor de cada hora de trabalho' },
+  { value: 'day', label: 'Por diária', hint: 'Valor do dia de trabalho ou de locação' },
+  { value: 'unit', label: 'Por unidade', hint: 'Valor por peça, item ou pessoa' },
   { value: 'quote', label: 'Sob orçamento', hint: 'Você combina o valor no chat' },
 ];
 

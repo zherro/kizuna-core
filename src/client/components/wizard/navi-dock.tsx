@@ -4,6 +4,7 @@ import { ChevronDown, Maximize2, RefreshCw } from 'lucide-react';
 import { NaviIcon } from './navi-icon';
 import { NaviComposer } from './navi-composer';
 import type { WizardConversationView } from './use-wizard-conversation';
+import { cn } from '../../../lib/utils';
 
 /**
  * Dock da Naví: última fala em destaque + a penúltima desfocada + `NaviComposer`. Fica ao pé da
@@ -11,12 +12,24 @@ import type { WizardConversationView } from './use-wizard-conversation';
  * pra pílula (ver `NaviLayer`); "Ver conversa" abre o `NaviPanel`. Renderer puro — o estado vem
  * de `conv` (`useWizardConversation`).
  */
-export function NaviDock({ conv }: { conv: WizardConversationView }) {
+export function NaviDock({
+  conv,
+  className,
+}: {
+  conv: WizardConversationView;
+  className?: string;
+}) {
   const last = conv.turns[conv.turns.length - 1];
   const penult = conv.turns.length >= 2 ? conv.turns[conv.turns.length - 2] : null;
 
   return (
-    <div className="wz-navi-dock mx-auto w-full max-w-2xl" data-testid="navi-dock">
+    <div
+      className={cn('wz-navi-dock mx-auto w-full max-w-2xl', className)}
+      // Abaixo da barra fixa do rodapé (z-20): se um dia os dois se cruzarem, quem fica por cima
+      // é o "Avançar" — o cartão da Naví (antes z-30) interceptava o toque no botão.
+      style={{ zIndex: 10 }}
+      data-testid="navi-dock"
+    >
       {penult ? (
         <p className="px-4 pb-1 text-xs text-muted-foreground blur-[1.6px] select-none">
           {penult.content}

@@ -4,6 +4,12 @@ export interface AiStructuredRequest {
   schema: unknown; // JSON schema (Gemini responseSchema / input_schema do tool no Claude)
   timeoutMs: number;
   temperature?: number;
+  /**
+   * Raciocínio ("thinking") do modelo. `'off'` = o mínimo que o modelo aceita — para conversa
+   * curta em tela (a Naví do anúncio), onde o raciocínio só soma segundos. Ausente = o padrão do
+   * provedor (Gemini: orçamento de 512 tokens). Provedor sem o conceito ignora.
+   */
+  thinking?: 'off';
 }
 
 export interface AiUsage {

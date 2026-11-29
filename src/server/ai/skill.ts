@@ -25,6 +25,10 @@ export interface AiSkill<I = unknown, L = unknown, O = unknown> {
   schema: unknown;
   validate(raw: Record<string, unknown>, loaded: L, input: I): O;
   rateLimit?: { max: number; windowMs: number };
+  /** `'off'` = sem raciocínio do modelo (resposta rápida em tela). Ausente = padrão do provedor. */
+  thinking?: 'off';
+  /** Prazo da chamada desta skill (ms). Ausente = `AI_TIMEOUT_MS` (padrão 18 s). */
+  timeoutMs?: number;
 }
 
 const registry = new Map<string, AiSkill>();

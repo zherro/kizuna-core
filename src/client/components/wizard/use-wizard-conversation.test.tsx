@@ -197,3 +197,30 @@ describe('useWizardConversation', () => {
     expect(converse).not.toHaveBeenCalled();
   });
 });
+
+describe('useWizardConversation — sem atrapalhar quem segue na mão', () => {
+  it('falha da Naví recolhe o cartão para a pílula', async () => {
+    const adapter = makeAdapter({ converse: vi.fn().mockRejectedValue(new Error('503')) });
+    const { result } = renderHook(() =>
+      useWizardConversation({ ...baseOpts, adapter, ctx: makeCtx() })
+    );
+    expect(result.current.minimized).toBe(false);
+    await act(async () => {
+      await result.current.send('faço limpeza de ar');
+    });
+    expect(result.current.minimized).toBe(true);
+  });
+
+  it('avançar pelo rodapé sem ter falado com a Naví recolhe a saudação', () => {
+    const adapter = makeAdapter();
+    const { result, rerender } = renderHook(
+      ({ i }: { i: number }) =>
+        useWizardConversation({ ...baseOpts, currentIndex: i, adapter, ctx: makeCtx() }),
+      { initialProps: { i: 0 } }
+    );
+    expect(result.current.minimized).toBe(false);
+    rerender({ i: 1 });
+    expect(result.current.minimized).toBe(true);
+    expect(adapter.converse).not.toHaveBeenCalled();
+  });
+});

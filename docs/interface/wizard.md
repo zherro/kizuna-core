@@ -30,9 +30,16 @@ steps e pelo `registry`.
 | `Component`    | `ComponentType<WizardStepProps<S>>`            | **Puro** — renderiza a partir de `state`/`entities`, escreve via `patch`. Nunca faz `fetch` (exceção herdada: um image-manager injetado). |
 | `required?`    | `boolean` (default `true`)                     | `false` ⇒ o step pode ser pulado sem travar o "Continuar".                                                                                |
 | `enabled?`     | `boolean \| (ctx) => boolean` (default `true`) | `false` ⇒ o step some do fluxo (ex.: `moderation` só em `mode === 'review'`; `dynamic-form` só se a categoria tem `formKey`).             |
-| `canContinue?` | `(ctx) => boolean` (default `() => true`)      | Habilita o botão de avanço.                                                                                                               |
-| `persist?`     | `(ctx) => Promise<void>`                       | Roda ao avançar. Deve `throw` em falha (a engine barra a navegação). Default: no-op.                                                      |
+| `canContinue?` | `(ctx) => boolean` (default `() => true`)      | Habilita o botão de avanço (e o "Concluir" no último passo). Em `review` só vale no passo `reviewDecision`.                                |
+| `persist?`     | `(ctx) => Promise<void>`                       | Roda ao avançar. Deve `throw` em falha (a engine barra a navegação). Default: no-op. Em `review`, passo sem mudança não regrava.          |
 | `assist?`      | `boolean`                                      | Step exibe o affordance de IA — só se `ctx.assist` existir.                                                                               |
+| `reviewDecision?` | `boolean`                                   | O passo onde o revisor decide. Em `review` é o **único** que valida; os de conteúdo nunca travam (anúncio sem foto se recusa, não prende o revisor). O wizard mostra o atalho **"Decidir"** (topo) em qualquer outro passo. |
+
+**Avanço pela chave.** "Continuar" vai para o passo seguinte ao que acabou de salvar, achado pela
+**chave** na lista já recalculada — um `persist` que cria a linha faz passos novos aparecerem
+(`images`, `dynamic-form`) e o "próximo por posição" se perdia (o anúncio ficava parado no
+`category`, "Passo 2 de 5" → "2 de 7"). O rótulo "Continuar"/"Salvar e continuar" segue o modo de
+**entrada** (um cadastro novo continua "Continuar" depois que a linha nasce).
 
 ### `WizardStepContext<S>` (o que o `Component` recebe)
 
@@ -230,7 +237,12 @@ interface WizardConversationAdapter {
 - `NaviLayer` — a camada **persistente** da Naví: o shell renderiza uma vez, no fim da coluna de
   passos, e ela **acompanha o scroll** (`.wz-navi-dock` = `sticky bottom`), presente em TODOS os
   passos. Estados: `NaviDock` aberto · pílula `wz-navi-fab` (minimizado, com `wz-navi-fab-dot`
-  pulsando enquanto pensa) · aviso curto (`endedMidway`).
+  pulsando enquanto pensa) · aviso curto (`endedMidway`, no fluxo, sem grudar). O dock é filho
+  direto da coluna (sem invólucro — senão o `sticky` não gruda) e fica **abaixo** da barra fixa do
+  rodapé (`z-index` 10 < 20): nunca intercepta o toque em "Avançar"/"Concluir".
+- **Recolhe sozinha** para a pílula: quando uma chamada falha (degradada; tocar na pílula mostra
+  o "Tentar de novo") e quando a pessoa avança pelo rodapé sem ter falado com a Naví — a saudação
+  "Oi! Me conta…" não reaparece em cima de cada passo.
 - `NaviDock`: última fala em destaque + a penúltima desfocada + `NaviComposer` + minimizar +
   Ver conversa. Largura = largura do form (`max-w-2xl`).
 - `NaviComposer` (compartilhado dock ↔ painel): label "Sugestões da Naví" + tags (`multi` mostra

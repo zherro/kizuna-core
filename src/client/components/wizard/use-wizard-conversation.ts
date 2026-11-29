@@ -137,6 +137,10 @@ export function useWizardConversation<S extends Record<string, unknown>>(
       } catch {
         // o adapter já reportou a degradação; sem turno do assistente
         setChoices([]);
+        // A Naví falhou → recolhe pra pílula. Sem isto o cartão (com "Oi! Me conta…" ou a última
+        // fala) continuava aberto em todo passo, ocupando metade da tela de quem segue na mão;
+        // tocar na pílula reabre com o "Tentar de novo".
+        setMinimized(true);
         // sem isto, "Tentar de novo" só limpava o estado degradado e deixava o dock preso na
         // fala do passo anterior (ex. ainda falando de título já em "categoria") — o usuário não
         // tem como re-disparar um confirm-advance sozinho, é a engine quem dispara.
@@ -197,8 +201,12 @@ export function useWizardConversation<S extends Record<string, unknown>>(
     if (!active || submitting) return;
     if (currentIndex <= prev) return;
     // Só "acompanha" o avanço se a pessoa já está conversando — se ela está só clicando
-    // "Avançar" no rodapé sem falar com a Naví, a Naví não se intromete.
-    if (turnsRef.current.length === 0) return;
+    // "Avançar" no rodapé sem falar com a Naví, a Naví não se intromete: recolhe pra pílula, em
+    // vez de repetir a saudação "Oi! Me conta…" em cima de cada passo novo.
+    if (turnsRef.current.length === 0) {
+      setMinimized(true);
+      return;
+    }
     // já tem um confirm-advance em voo — ele mesmo relê `latestIndexRef` ao terminar.
     if (confirmingRef.current) return;
     void runConfirmAdvance();

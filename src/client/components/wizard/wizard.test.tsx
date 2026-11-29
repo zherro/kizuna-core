@@ -144,3 +144,45 @@ describe('<Wizard> cabeçalho compacto', () => {
     expect(container.querySelector('[data-wz-footer]')?.contains(cancel)).toBe(false);
   });
 });
+
+describe('<Wizard> revisão — atalho "Decidir"', () => {
+  const review = defineWizard({
+    resource: 'x',
+    steps: ['fotos', 'decisao'],
+    registry: {
+      fotos: {
+        key: 'fotos',
+        label: 'Fotos',
+        Component: () => <p>sem fotos</p>,
+        // o autor não mandou foto: em create/edit travaria aqui
+        canContinue: () => false,
+      },
+      decisao: {
+        key: 'decisao',
+        label: 'Status',
+        reviewDecision: true,
+        Component: () => <p>aprovar ou recusar</p>,
+        canContinue: () => false,
+      },
+    },
+  });
+
+  it('mostra "Decidir" e pula direto para a decisão; o passo de conteúdo não trava', async () => {
+    render(<Wizard config={review} mode="review" entities={{}} initialResourceId="169" />);
+    expect(screen.queryByText('sem fotos')).not.toBeNull();
+    const continuar = screen.getByRole('button', { name: /continuar/i }) as HTMLButtonElement;
+    expect(continuar.disabled).toBe(false);
+    fireEvent.click(screen.getAllByRole('button', { name: /decidir/i })[0]);
+    expect(await screen.findByText('aprovar ou recusar')).not.toBeNull();
+    // já na decisão: sem atalho, e o Concluir espera a decisão
+    expect(screen.queryByRole('button', { name: /decidir/i })).toBeNull();
+    expect((screen.getByRole('button', { name: /concluir/i }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  });
+
+  it('fora da revisão não há "Decidir"', () => {
+    render(<Wizard config={review} mode="edit" entities={{}} initialResourceId="1" />);
+    expect(screen.queryByRole('button', { name: /decidir/i })).toBeNull();
+  });
+});

@@ -2,6 +2,10 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 
+// O <Wizard> lê os textos do provider de preferências (exitConfirm, rótulos dos passos).
+vi.mock('../../providers/app-preferences-provider', () => ({
+  useAppPreferences: () => ({ messages: { wizard: { exitConfirm: 'Sair?' } } }),
+}));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
 }));
