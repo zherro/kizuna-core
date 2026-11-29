@@ -136,11 +136,19 @@ export function createStepPrice(profiles?: StepProfiles<PriceProfile>) {
               {isQuote ? t.price.amountOptional : t.price.amount}
             </label>
             <div className="flex max-w-md gap-2">
+              {/* Com "A combinar" ligado o campo NÃO fica desabilitado: tocar nele desliga o "A
+                  combinar" e deixa digitar. Desabilitado, a pessoa tocava, digitava e nada
+                  acontecia (teste e2e 2026-11-29) — o passo seguia como "a combinar" calado. */}
               <CurrencyInput
                 id="starting-price"
                 value={toAgree ? 0 : startingPrice}
-                onValueChange={(value) => patch({ startingPrice: value })}
-                disabled={toAgree}
+                onValueChange={(value) => {
+                  if (toAgree) setToAgree(false);
+                  patch({ startingPrice: value });
+                }}
+                onFocus={() => {
+                  if (toAgree) setToAgree(false);
+                }}
                 className="h-12 text-base"
               />
               <Button
