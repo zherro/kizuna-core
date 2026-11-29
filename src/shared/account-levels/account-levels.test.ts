@@ -163,6 +163,43 @@ describe('computeAccountStatus', () => {
     expect(keys(computeAccountStatus(soEmailCfg, facts()).levels[1]!.missing)).toEqual(['email']);
   });
 
+  it("contactVerification.mode 'any': um contato verificado basta", () => {
+    const anyCfg = parseAccountLevelsConfig({
+      levels: config.levels,
+      contactVerification: { email: true, phone: true, mode: 'any' },
+    });
+    expect(anyCfg.contactVerification.mode).toBe('any');
+    expect(computeAccountStatus(anyCfg, facts({ phoneVerified: true })).level).toBe(2);
+    expect(computeAccountStatus(anyCfg, facts({ emailVerified: true })).level).toBe(2);
+    // Nenhum: pede só um (o e-mail), não os dois.
+    const nenhum = computeAccountStatus(anyCfg, facts());
+    expect(nenhum.level).toBe(1);
+    expect(keys(nenhum.levels[1]!.missing)).toEqual(['email']);
+    // Padrão continua 'all'.
+    expect(config.contactVerification.mode).toBe('all');
+  });
+
+  it('profile.zipCode false: cidade e estado bastam', () => {
+    const semCep = parseAccountLevelsConfig({ levels: config.levels, profile: { zipCode: false } });
+    const base = { emailVerified: true, phoneVerified: true };
+    expect(
+      computeAccountStatus(semCep, facts({ ...base, profile: { ...fullProfile, zipCode: null } }))
+        .level
+    ).toBe(3);
+    const semCidade = computeAccountStatus(
+      semCep,
+      facts({ ...base, profile: { ...fullProfile, zipCode: null, city: '' } })
+    );
+    expect(semCidade.levels.find((l) => l.key === 'perfil')?.missing).toEqual([
+      { key: 'address', label: 'Cidade e estado', href: '/painel/minha-conta#endereco' },
+    ]);
+    // Padrão: CEP continua exigido.
+    expect(
+      computeAccountStatus(config, facts({ ...base, profile: { ...fullProfile, zipCode: null } }))
+        .level
+    ).toBe(2);
+  });
+
   it('missingLinks sobrescreve só a chave informada', () => {
     const c = parseAccountLevelsConfig({
       levels: config.levels,

@@ -42,7 +42,7 @@ pessoa verifica o celular ou completa o perfil, sem precisar relogar.
 | `title`, `description` | Texto mostrado na escada e no modal "Evolua sua conta". |
 | `onboardingOrder` | Ordem na tela `/painel/onboarding`. |
 | `profileOrder` | Ordem no resumo da conta: `<AccountLevelsPanel order="profile" />`. |
-| `requirement` | `authenticated`, `contact_verified` (os contatos ligados em `contactVerification`), `profile_complete` (nome, foto, documento válido se exigido, CEP, estado e cidade), `listing_published` (ao menos um anúncio ativo) ou `identity_verified`. |
+| `requirement` | `authenticated`, `contact_verified` (os contatos ligados em `contactVerification`), `profile_complete` (nome, foto, documento válido se exigido, CEP — salvo `profile.zipCode: false` —, estado e cidade), `listing_published` (ao menos um anúncio ativo) ou `identity_verified`. |
 | `enabled: false` | Nível "em breve": aparece na escada, mas ninguém alcança. |
 | `href` | Para onde o botão "Completar" leva. |
 
@@ -51,6 +51,8 @@ Campos no nível de `accountLevels` (fora de `levels`):
 | Campo | Padrão | Efeito |
 | --- | --- | --- |
 | `contactVerification` | `{ "email": true, "phone": true }` | Quais contatos o requisito `contact_verified` exige. `false` tira a verificação da lista do que falta (o starter vem só com email). |
+| `contactVerification.mode` | `"all"` | `"any"`: basta **um** dos contatos ligados estar verificado (quem entrou pelo celular com código já tem contato confirmado, e pode nem ter e-mail). Nenhum verificado: a pendência é só o e-mail (ou o celular, se o e-mail estiver desligado). |
+| `profile` | `{ "zipCode": true }` | `{ "zipCode": false }`: no `profile_complete`, cidade e estado bastam; o CEP sai da lista do que falta. |
 | `missingLinks` | ver abaixo | Para onde cada pendência leva. Sobrescreve só as chaves informadas. |
 
 Cada pendência ("Falta: …") é um link para onde ela se resolve. Chaves e links padrão

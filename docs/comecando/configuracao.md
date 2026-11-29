@@ -547,7 +547,7 @@ mais alto. Este bloco só define **quais níveis existem, os textos e a ordem**.
 | `description`     | string  | —           | Texto de apoio abaixo do título.                                                    |
 | `onboardingOrder` | inteiro | = `level`   | Ordem na tela `/painel/onboarding`.                                                 |
 | `profileOrder`    | inteiro | = `level`   | Ordem no resumo da conta (`<AccountLevelsPanel order="profile" />`).                |
-| `requirement`     | string  | obrigatório | `authenticated`, `contact_verified` (email **ou** celular verificado), `profile_complete` (nome, foto, documento válido quando exigido, CEP, estado e cidade) ou `identity_verified`. |
+| `requirement`     | string  | obrigatório | `authenticated`, `contact_verified` (os contatos de `contactVerification`; com `mode: "any"`, email **ou** celular verificado), `profile_complete` (nome, foto, documento válido quando exigido, CEP — salvo `profile.zipCode: false` —, estado e cidade) ou `identity_verified`. |
 | `enabled`         | boolean | `true`      | `false` deixa o nível como "em breve": ele aparece, mas ninguém alcança.            |
 | `href`            | string  | —           | Destino do botão "Completar".                                                       |
 

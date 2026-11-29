@@ -37,8 +37,22 @@ export type AccountLevelDef = {
   href?: string;
 };
 
-/** Quais contatos o nível `contact_verified` exige. Padrão: os dois. */
-export type ContactVerificationConfig = { email: boolean; phone: boolean };
+/**
+ * Quais contatos o nível `contact_verified` exige. Padrão: os dois.
+ * `mode: 'any'` → basta UM dos contatos ligados estar verificado (ex.: quem entrou pelo celular
+ * com código já tem o contato confirmado e pode nem ter e-mail). Padrão `'all'`: todos os ligados.
+ */
+export type ContactVerificationConfig = {
+  email: boolean;
+  phone: boolean;
+  mode?: 'all' | 'any';
+};
+
+/**
+ * O que o requisito `profile_complete` exige do endereço. `zipCode: false` → basta cidade e
+ * estado (o CEP deixa de ser pendência). Padrão: `{ zipCode: true }`.
+ */
+export type ProfileRequirementsConfig = { zipCode: boolean };
 
 /** Identificador estável de cada pendência — a UI e os links usam isto, nunca o texto. */
 export type MissingKey =
@@ -76,6 +90,8 @@ export const DEFAULT_MISSING_LINKS: Partial<Record<MissingKey, string>> = {
 export type AccountLevelsConfig = {
   levels: AccountLevelDef[];
   contactVerification: ContactVerificationConfig;
+  /** Opcional para quem monta a config à mão; `parseAccountLevelsConfig` sempre preenche. */
+  profile?: ProfileRequirementsConfig;
   missingLinks: Partial<Record<MissingKey, string>>;
 };
 
@@ -109,11 +125,25 @@ const item = (key: MissingKey, label: string): Pending => ({ key, label });
 /** Requisitos: cada um devolve a lista do que falta (vazia = cumprido). */
 export const REQUIREMENTS: Record<
   RequirementId,
-  (facts: AccountFacts, config: Pick<AccountLevelsConfig, 'contactVerification'>) => Pending[]
+  (
+    facts: AccountFacts,
+    config: Pick<AccountLevelsConfig, 'contactVerification' | 'profile'>
+  ) => Pending[]
 > = {
   authenticated: (f) => (f.authenticated ? [] : [item('login', 'Entrar na conta')]),
 
   contact_verified: (f, { contactVerification }) => {
+    if (contactVerification.mode === 'any') {
+      const ok =
+        (contactVerification.email && f.emailVerified) ||
+        (contactVerification.phone && f.phoneVerified);
+      if (ok) return [];
+      // Nenhum verificado: pede um só (o e-mail, se ligado) — os fatos não dizem qual contato a
+      // conta tem, e listar os dois sugeriria que os dois são obrigatórios.
+      if (contactVerification.email) return [item('email', 'Verificar email')];
+      if (contactVerification.phone) return [item('phone', 'Verificar celular')];
+      return [];
+    }
     const missing: Pending[] = [];
     if (contactVerification.email && !f.emailVerified) missing.push(item('email', 'Verificar email'));
     if (contactVerification.phone && !f.phoneVerified)
@@ -122,7 +152,7 @@ export const REQUIREMENTS: Record<
   },
 
   // Mesma regra do passo "Completar perfil" de user-data-form.tsx.
-  profile_complete: (f) => {
+  profile_complete: (f, { profile }) => {
     const p = f.profile;
     const missing: Pending[] = [];
     if (!filled(p.fullName)) missing.push(item('fullName', 'Nome completo'));
@@ -133,8 +163,11 @@ export const REQUIREMENTS: Record<
         missing.push(item('document', 'CPF ou CNPJ válido'));
       }
     }
-    if (!filled(p.zipCode) || !filled(p.state) || !filled(p.city))
+    if (profile?.zipCode === false) {
+      if (!filled(p.state) || !filled(p.city)) missing.push(item('address', 'Cidade e estado'));
+    } else if (!filled(p.zipCode) || !filled(p.state) || !filled(p.city)) {
       missing.push(item('address', 'Endereço (CEP, estado e cidade)'));
+    }
     return missing;
   },
 
@@ -193,7 +226,13 @@ export function parseAccountLevelsConfig(raw: unknown): AccountLevelsConfig {
 
   const cv = (raw as { contactVerification?: Partial<ContactVerificationConfig> })
     ?.contactVerification;
-  const contactVerification = { email: cv?.email !== false, phone: cv?.phone !== false };
+  const contactVerification: ContactVerificationConfig = {
+    email: cv?.email !== false,
+    phone: cv?.phone !== false,
+    mode: cv?.mode === 'any' ? 'any' : 'all',
+  };
+  const rawProfile = (raw as { profile?: Partial<ProfileRequirementsConfig> })?.profile;
+  const profile: ProfileRequirementsConfig = { zipCode: rawProfile?.zipCode !== false };
 
   const rawLinks = (raw as { missingLinks?: unknown })?.missingLinks;
   const missingLinks: Partial<Record<MissingKey, string>> = { ...DEFAULT_MISSING_LINKS };
@@ -207,7 +246,7 @@ export function parseAccountLevelsConfig(raw: unknown): AccountLevelsConfig {
     }
   }
 
-  return { levels: out, contactVerification, missingLinks };
+  return { levels: out, contactVerification, profile, missingLinks };
 }
 
 /**
