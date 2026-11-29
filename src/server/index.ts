@@ -79,6 +79,7 @@ export {
   type ServiceDb,
 } from './service-db';
 export { deleteAccount } from './account/delete-account';
+export { forgetSessionStatus } from './account/session-revocation';
 export {
   createDeleteAccountHandler,
   RECENT_LOGIN_MAX_AGE_SEC,

@@ -26,7 +26,11 @@ type Props = {
   overview: RoleOverviewRow[];
   /** Menu do painel do projeto — ver `RolesMenuItem`. */
   menu?: RolesMenuItem[];
+  /** Tela de módulos por tipo de conta do projeto (sql/0122), se houver — vira um atalho no aviso. */
+  accountTypesHref?: string;
 };
+
+type PendingToggle = { role: RoleRow; perm: PermissionRow; next: boolean };
 
 const key = (roleId: number, permId: number) => `${roleId}:${permId}`;
 
@@ -76,7 +80,14 @@ function plural(n: number, one: string, many: string) {
  * `fn_rbac__set_role_grant`. Os cartões do topo mostram quantos usuários cada perfil tem hoje,
  * por tipo de tenant (`fn_rbac__role_overview`), para a tela refletir a quem a regra se aplica.
  */
-export function RolesMatrix({ roles, groups, initialGrants, overview, menu = [] }: Props) {
+export function RolesMatrix({
+  roles,
+  groups,
+  initialGrants,
+  overview,
+  menu = [],
+  accountTypesHref,
+}: Props) {
   const { user } = useAuth();
   const { success, error } = useToast();
   const isRoot = user?.is_root === true;
@@ -88,6 +99,8 @@ export function RolesMatrix({ roles, groups, initialGrants, overview, menu = [] 
   );
   const [pending, setPending] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState('');
+  // Toda marcação vale para todo mundo do perfil: confirma dizendo quantas contas (A2, 2026-11-29).
+  const [asking, setAsking] = useState<PendingToggle | null>(null);
 
   const rootUsers = overview.find((r) => r.role_id === null)?.users ?? 0;
   const usersByRole = useMemo(() => {
@@ -215,10 +228,19 @@ export function RolesMatrix({ roles, groups, initialGrants, overview, menu = [] 
       <div className="flex items-start gap-2 rounded-[var(--ui-radius-card-sm,0.5rem)] border-[length:var(--ui-border-w-card,1px)] border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground shadow-[shadow:var(--ui-shadow-item,0_0_#0000)]">
         <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
         <p>
-          Todo cadastro novo recebe o perfil <strong className="text-foreground">Admin</strong> no
-          próprio tenant. Tenants do tipo ADMIN já têm tudo liberado no banco; para eles, as
-          marcações abaixo controlam o que aparece no menu e nas telas. As mudanças valem no próximo
-          login.
+          Todo cadastro novo recebe o perfil <strong className="text-foreground">Admin</strong>,
+          então uma marcação aqui vale para quase todo mundo ao mesmo tempo. As mudanças valem na
+          hora (no próximo toque de cada pessoa).
+          {accountTypesHref ? (
+            <>
+              {' '}
+              Para tirar algo só de clientes, prestadores, empresas ou funcionários, use{' '}
+              <a href={accountTypesHref} className="font-medium text-primary underline">
+                O que cada conta vê
+              </a>
+              .
+            </>
+          ) : null}
         </p>
       </div>
 
@@ -240,7 +262,7 @@ export function RolesMatrix({ roles, groups, initialGrants, overview, menu = [] 
               <th className="sticky left-0 z-20 bg-muted/50 px-4 py-3 text-left font-semibold">
                 Módulo / ação
               </th>
-              <th className="w-24 px-3 py-3 text-center font-semibold text-muted-foreground">
+              <th className="w-24 px-3 py-3 text-center font-semibold text-muted-foreground max-sm:hidden">
                 Root
               </th>
               {editableRoles.map((role) => (
@@ -298,7 +320,10 @@ export function RolesMatrix({ roles, groups, initialGrants, overview, menu = [] 
                           ) : null}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 text-center" title="Root tem acesso total">
+                      <td
+                        className="px-3 py-2.5 text-center max-sm:hidden"
+                        title="Root tem acesso total"
+                      >
                         <Check
                           className="mx-auto h-4 w-4 text-muted-foreground/60"
                           aria-label="Sempre"
@@ -319,7 +344,9 @@ export function RolesMatrix({ roles, groups, initialGrants, overview, menu = [] 
                               className={cn(pending.has(k) && 'animate-pulse')}
                               checked={granted}
                               disabled={!isRoot || pending.has(k)}
-                              onCheckedChange={() => toggle(role, perm)}
+                              onCheckedChange={() =>
+                                setAsking({ role, perm, next: !grants.has(key(role.id, perm.id)) })
+                              }
                               aria-label={`${roleLabel(role)} — ${humanizeResource(
                                 perm.resource
                               )}: ${actionLabel(perm.action)}`}
@@ -335,6 +362,60 @@ export function RolesMatrix({ roles, groups, initialGrants, overview, menu = [] 
           </tbody>
         </table>
       </div>
+
+      {asking ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+          <button
+            type="button"
+            aria-label="Fechar"
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setAsking(null)}
+          />
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="papel-confirmar-titulo"
+            className="relative w-full max-w-md rounded-t-2xl bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-lg sm:rounded-2xl sm:pb-5"
+          >
+            <p id="papel-confirmar-titulo" className="text-lg font-semibold text-foreground">
+              {asking.next ? 'Dar' : 'Tirar'} “{groupLabel(asking.perm.resource)} ·{' '}
+              {actionLabel(asking.perm.action)}” {asking.next ? 'a' : 'de'}{' '}
+              {plural(
+                usersByRole.get(asking.role.id)?.total ?? 0,
+                'pessoa',
+                'pessoas'
+              )}{' '}
+              do perfil {roleLabel(asking.role)}?
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Vale na hora para todo mundo deste perfil, de todos os tipos de conta.
+            </p>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setAsking(null)}
+                className="min-h-11 rounded-full px-4 text-sm font-medium text-foreground hover:bg-muted"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { role, perm } = asking;
+                  setAsking(null);
+                  void toggle(role, perm);
+                }}
+                className={cn(
+                  'min-h-11 rounded-full px-5 text-sm font-semibold',
+                  asking.next ? 'bg-primary text-primary-foreground' : 'bg-destructive text-white'
+                )}
+              >
+                {asking.next ? 'Dar permissão' : 'Tirar permissão'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {uncatalogedMenus.length > 0 || rootOnlyMenus.length > 0 ? (
         <div className="grid gap-3 md:grid-cols-2">

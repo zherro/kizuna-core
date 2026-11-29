@@ -14,15 +14,18 @@ import { RolesMatrix } from './roles-matrix';
  * permissions each profile confers (`auth.role_grants` — fonte única por perfil desde a migration
  * 0118, que consolidou o `role_permissions` legado). Mostra a quem cada perfil se aplica de verdade
  * (`fn_rbac__role_overview`): hoje todo cadastro nasce com o papel ADMIN no próprio tenant USER.
- * Root não usa papéis (acesso total) e aparece só como coluna informativa. As mudanças valem no
- * próximo login de cada usuário (as permissões vão no token da sessão).
+ * Root não usa papéis (acesso total) e aparece só como coluna informativa. As mudanças valem na
+ * hora: o proxy relê as permissões da sessão quando elas mudam (sql/0122).
  * The `is_root` gate itself lives in `resolveRootScreen`, not here.
  *
  * `menu`: os itens do menu do painel do projeto (a mesma lista da barra lateral) — cada módulo
  * mostra os menus que libera, com os mesmos nomes; menus só-root e menus cujo recurso não tem
  * permissão no catálogo aparecem numa lista à parte. Sem `menu`, só o catálogo técnico.
  */
-export async function RolesManagerScreen({ menu = [] }: { menu?: RolesMenuItem[] } = {}) {
+export async function RolesManagerScreen({
+  menu = [],
+  accountTypesHref,
+}: { menu?: RolesMenuItem[]; accountTypesHref?: string } = {}) {
   const [permissions, roles, grants, overview] = await Promise.all([
     getPermissionsCatalog(),
     getRoles(),
@@ -34,7 +37,7 @@ export async function RolesManagerScreen({ menu = [] }: { menu?: RolesMenuItem[]
     <div className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-6 px-4 py-8 md:px-6">
       <PageHeader
         title="Perfis e permissões"
-        description="O que cada perfil pode acessar. Marcar ou desmarcar vale para todos os usuários do perfil a partir do próximo login."
+        description="O que cada perfil pode acessar. Marcar ou desmarcar vale na hora para todos os usuários do perfil."
         backHref="/painel"
         backLabel="Painel"
       />
@@ -51,6 +54,7 @@ export async function RolesManagerScreen({ menu = [] }: { menu?: RolesMenuItem[]
           initialGrants={grants}
           overview={overview}
           menu={menu}
+          accountTypesHref={accountTypesHref}
         />
       )}
     </div>

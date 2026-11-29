@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSessionRevocationChecker, type UserStatus } from './session-revocation';
+import {
+  createSessionRevocationChecker,
+  forgetSessionStatus,
+  type UserStatus,
+} from './session-revocation';
 
 const T0 = Date.parse('2026-09-29T12:00:00Z');
 const issuedHourAgo = T0 / 1000 - 3600;
@@ -59,6 +63,36 @@ describe('session revocation', () => {
     const checker = createSessionRevocationChecker({ fetchStatus, now: () => T0 });
     expect(await checker.isRevoked('u1', issuedHourAgo)).toBe(false);
     await checker.isRevoked('u1', issuedHourAgo);
+    expect(fetchStatus).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('session state (0122: refresh de permissões)', () => {
+  it('permissões mudaram depois que o token as leu → refresh; depois do pv → ok', async () => {
+    const changedAt = new Date(T0 - 10 * 60_000).toISOString();
+    const { checker } = checkerWith({
+      isActive: true,
+      sessionsRevokedAt: null,
+      permsChangedAt: changedAt,
+    });
+    expect(await checker.stateOf('u1', issuedHourAgo)).toBe('refresh');
+    // reemitido com pv depois da mudança (iat continua o do login)
+    expect(await checker.stateOf('u1', issuedHourAgo, T0 / 1000 - 1.5)).toBe('ok');
+  });
+
+  it('revogação vence o refresh', async () => {
+    const at = new Date(T0 - 10 * 60_000).toISOString();
+    const { checker } = checkerWith({ isActive: true, sessionsRevokedAt: at, permsChangedAt: at });
+    expect(await checker.stateOf('u1', issuedHourAgo)).toBe('revoked');
+  });
+
+  it('forgetSessionStatus esquece o cache de todos os checkers do processo', async () => {
+    const { checker, fetchStatus } = checkerWith({ isActive: true, sessionsRevokedAt: null });
+    await checker.stateOf('u1', issuedHourAgo);
+    await checker.stateOf('u1', issuedHourAgo);
+    expect(fetchStatus).toHaveBeenCalledTimes(1);
+    forgetSessionStatus('u1');
+    await checker.stateOf('u1', issuedHourAgo);
     expect(fetchStatus).toHaveBeenCalledTimes(2);
   });
 });

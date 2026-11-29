@@ -2,9 +2,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 import jwt from 'jsonwebtoken';
 import { checkKizunaEnv, type MissingEnv } from '../lib/env-guard';
 import { hasServiceAccess } from './service-db';
+import type { SessionPayload } from './auth';
 import {
   createSessionRevocationChecker,
+  DEFAULT_SESSION_STATUS_TTL_MS,
+  fetchRefreshedClaimsViaService,
   fetchUserStatusViaService,
+  type SessionState,
 } from './account/session-revocation';
 
 /**
@@ -22,7 +26,19 @@ export type KizunaProxyOptions = {
   panelPath?: string;
   /** Session cookie name (defaults to `session`, matching the core auth handlers). */
   sessionCookie?: string;
+  /**
+   * Trava do projeto que roda depois da sessão conferida (e com as permissões já relidas, se
+   * mudaram): recebe a sessão válida e devolve uma resposta para barrar (redirect/403) ou nada para
+   * seguir. Só é chamada com sessão válida. Ex.: módulo desligado para o tipo de conta.
+   */
+  guard?: (
+    request: NextRequest,
+    session: ProxySession
+  ) => NextResponse | null | undefined | Promise<NextResponse | null | undefined>;
 };
+
+/** Sessão decodificada que o proxy entrega ao `guard` (payload do JWT, já atualizado). */
+export type ProxySession = SessionPayload & { iat: number; exp?: number; pv?: number };
 
 function getSecret(): string {
   return process.env.PGRST_JWT_SECRET ?? process.env.JWT_SECRET ?? '';
@@ -71,33 +87,91 @@ function withoutCookie(headers: Headers, name: string): Headers {
   return copy;
 }
 
-type DecodedSession = { user_id: string; iat: number };
+function withCookie(headers: Headers, name: string, value: string): Headers {
+  const copy = withoutCookie(headers, name);
+  const rest = copy.get('cookie');
+  copy.set('cookie', rest ? `${rest}; ${name}=${value}` : `${name}=${value}`);
+  return copy;
+}
 
-function decodeSession(token: string | undefined): DecodedSession | null {
+function decodeSession(token: string | undefined): ProxySession | null {
   if (!token) return null;
   try {
-    const payload = jwt.verify(token, getSecret()) as Partial<DecodedSession>;
-    return payload.user_id ? { user_id: payload.user_id, iat: payload.iat ?? 0 } : null;
+    const payload = jwt.verify(token, getSecret()) as Partial<ProxySession>;
+    return payload.user_id ? ({ ...payload, iat: payload.iat ?? 0 } as ProxySession) : null;
   } catch {
     return null;
   }
 }
 
-// Conta excluída/bloqueada derruba sessões já emitidas (JWT de 7 dias) — ver
-// account/session-revocation.ts. Sem token de serviço o check fica desligado.
-const revocation = createSessionRevocationChecker({ fetchStatus: fetchUserStatusViaService });
+// Conta excluída/bloqueada derruba sessões já emitidas (JWT de 7 dias) e permissão que mudou é
+// relida na hora — ver account/session-revocation.ts. Sem token de serviço o check fica desligado.
+// TTL curto (5 s): "bloquear agora" vale em segundos; é 1 consulta por chave primária por usuário
+// a cada TTL, por instância.
+const revocation = createSessionRevocationChecker({
+  fetchStatus: fetchUserStatusViaService,
+  ttlMs: Number(process.env.KIZUNA_SESSION_CHECK_TTL_MS) || DEFAULT_SESSION_STATUS_TTL_MS,
+});
 let warnedNoServiceAccess = false;
 
-async function isSessionActive(session: DecodedSession | null): Promise<boolean> {
-  if (!session) return false;
+type ResolvedSession = {
+  /** Sessão válida (com as permissões atuais) ou null. */
+  session: ProxySession | null;
+  /** Cookie presente mas sessão inválida/revogada. */
+  stale: boolean;
+  /** Token reemitido com as permissões novas (vai no cookie e nesta requisição). */
+  refreshedToken?: string;
+};
+
+/**
+ * Reemite o JWT com as permissões atuais, mantendo `iat`/`exp` (a sessão não ganha prazo e o
+ * "login recente" continua valendo só para quem entrou de verdade). `pv` = quando as permissões
+ * foram lidas (segundos, com fração). `null` = derrubar; `undefined` = não deu (segue como está).
+ */
+async function refreshSession(
+  session: ProxySession
+): Promise<{ session: ProxySession; token: string } | null | undefined> {
+  try {
+    const claims = await fetchRefreshedClaimsViaService(session.user_id, session.tenant_id);
+    if (!claims) return null;
+    const next: ProxySession = {
+      ...session,
+      tenant_type: claims.tenant_type ?? session.tenant_type,
+      is_root: claims.is_root === true,
+      perms: (claims.perms ?? {}) as ProxySession['perms'],
+      pv: Date.now() / 1000,
+    };
+    const token = jwt.sign(next, getSecret(), { algorithm: 'HS256' });
+    return { session: next, token };
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveSession(token: string | undefined): Promise<ResolvedSession> {
+  const decoded = decodeSession(token);
+  if (!decoded) return { session: null, stale: Boolean(token) };
   if (!hasServiceAccess()) {
     if (!warnedNoServiceAccess) {
       console.warn('[proxy] POSTGREST_SERVICE_TOKEN ausente — revogação de sessão desligada.');
       warnedNoServiceAccess = true;
     }
-    return true;
+    return { session: decoded, stale: false };
   }
-  return !(await revocation.isRevoked(session.user_id, session.iat));
+  const state: SessionState = await revocation.stateOf(
+    decoded.user_id,
+    decoded.iat,
+    typeof decoded.pv === 'number' ? decoded.pv : decoded.iat
+  );
+  if (state === 'revoked') return { session: null, stale: true };
+  if (state === 'refresh') {
+    const refreshed = await refreshSession(decoded);
+    if (refreshed === null) return { session: null, stale: true };
+    if (refreshed) {
+      return { session: refreshed.session, stale: false, refreshedToken: refreshed.token };
+    }
+  }
+  return { session: decoded, stale: false };
 }
 
 /**
@@ -135,28 +209,47 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
     }
 
     const token = request.cookies.get(sessionCookie)?.value;
-    const authenticated = await isSessionActive(decodeSession(token));
+    const resolved = await resolveSession(token);
+    const authenticated = resolved.session !== null;
 
     // Cookie presente mas sessão inválida/revogada: tira da requisição (esta página já renderiza
-    // deslogada) e apaga no navegador.
-    const staleSession = Boolean(token) && !authenticated;
+    // deslogada) e apaga no navegador. Permissões relidas: o cookie novo vai nesta requisição e na
+    // resposta.
+    const staleSession = resolved.stale;
+    const refreshedToken = resolved.refreshedToken;
 
     const finish = (response: NextResponse) => {
       if (staleSession) {
         response.cookies.set({ name: sessionCookie, value: '', path: '/', maxAge: 0 });
+      } else if (refreshedToken) {
+        response.cookies.set({
+          name: sessionCookie,
+          value: refreshedToken,
+          httpOnly: true,
+          sameSite: 'lax',
+          path: '/',
+          secure: process.env.NODE_ENV === 'production',
+        });
       }
       return response;
     };
-    // Só reescreve os headers da requisição quando tirou o cookie; repassar sempre os headers
+    // Só reescreve os headers da requisição quando mexeu no cookie; repassar sempre os headers
     // originais quebra o roteamento das rotas de API no Next 16 (404 em todo /api/*).
-    const next = () =>
-      finish(
-        staleSession
-          ? NextResponse.next({
-              request: { headers: withoutCookie(request.headers, sessionCookie) },
-            })
-          : NextResponse.next()
-      );
+    const next = () => {
+      if (staleSession) {
+        return finish(
+          NextResponse.next({ request: { headers: withoutCookie(request.headers, sessionCookie) } })
+        );
+      }
+      if (refreshedToken) {
+        return finish(
+          NextResponse.next({
+            request: { headers: withCookie(request.headers, sessionCookie, refreshedToken) },
+          })
+        );
+      }
+      return NextResponse.next();
+    };
 
     if (authPages.some((p) => pathname.startsWith(p))) {
       if (authenticated) {
@@ -171,6 +264,11 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
       const destination = `${pathname}${request.nextUrl.search}`;
       if (destination !== '/') loginUrl.searchParams.set('returnTo', destination);
       return finish(NextResponse.redirect(loginUrl));
+    }
+
+    if (resolved.session && options.guard) {
+      const blocked = await options.guard(request, resolved.session);
+      if (blocked) return finish(blocked);
     }
 
     return next();

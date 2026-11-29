@@ -140,7 +140,10 @@ The ready-made RBAC admin screens (`@kizuna/core/client/components/rbac/*` — `
 (`schema: 'auth'`, functions `fn_rbac__set_role_grant`, `fn_rbac__set_user_role`,
 `fn_rbac__set_user_override`, `fn_rbac__copy_user_access`), not `/api/resources`. A consuming
 project wires them into two routes it owns (e.g. `/painel/root/papeis`,
-`/painel/administracao/acessos`) and picks the nav gating.
+`/painel/administracao/acessos`) and picks the nav gating. `RolesManagerScreen` pede confirmação
+antes de cada marcação (quantas pessoas o perfil tem) e aceita `accountTypesHref` (atalho para a
+tela de módulos por tipo de conta do projeto). As mudanças valem na hora (ver "Revogação de sessão
+e permissões na hora").
 
 ## Route protection (proxy)
 
@@ -155,15 +158,58 @@ A `createKizunaProxy({ protectedPrefixes, authPages })` helper is a Fase A promo
 `STATUS.md` for whether it has landed. The proxy is a fast cookie/signature gate only; the real
 boundary is still RLS + `fun_auth_has_perm`, and the panel layout re-verifies expiry.
 
-### Revogação de sessão
+### Revogação de sessão e permissões na hora
 
-A sessão é um JWT de 7 dias: sozinho, ele não "sabe" que a conta foi excluída ou bloqueada. Com
-`POSTGREST_SERVICE_TOKEN` configurado, o `createKizunaProxy` confere `auth.users.is_active` e
-`sessions_revoked_at` contra o `iat` do token (`src/server/account/session-revocation.ts`), com
-cache de 60 s por usuário — no máximo uma consulta por chave primária por usuário por minuto, por
-instância. Sessão revogada: o cookie é apagado e a requisição segue como deslogada. Falha ao
-consultar o banco não derruba ninguém (fail-open). Sem o token, o check fica desligado (aviso único
-no log). O proxy roda no runtime Node do Next 16, então importar o core aqui é seguro.
+A sessão é um JWT de 7 dias: sozinho, ele não "sabe" que a conta foi excluída ou bloqueada, nem que
+as permissões mudaram. Com `POSTGREST_SERVICE_TOKEN` configurado, o `createKizunaProxy` consulta
+`auth.fn_auth__session_status(user)` (`sql/0122`, só `service_role`; banco sem a 0122 cai na
+leitura antiga de `auth.users`) e decide (`src/server/account/session-revocation.ts`):
+
+- `is_active = false` ou `sessions_revoked_at` depois do `iat` → **revogada**: o cookie é apagado e
+  a requisição segue como deslogada (página protegida → `/login`, API → sem sessão);
+- `perms_changed_at` depois do `pv` do token (ou do `iat`) → **refresh**: o proxy relê as permissões
+  com `auth.fn_auth__session_refresh(user, tenant)` (mesmo cálculo do login), reemite o JWT
+  **mantendo `iat` e `exp`** (a sessão não ganha prazo e o "login recente" não muda) com `pv` = agora,
+  grava o cookie novo e passa o token novo nesta mesma requisição. Conta inativa no refresh = revogada.
+
+Cache por usuário de **5 s** (`KIZUNA_SESSION_CHECK_TTL_MS` muda) — uma consulta por chave primária
+por usuário a cada 5 s, por instância. O cache fica no `globalThis`: `forgetSessionStatus(userId)`
+(de `@kizuna/core/server`) faz a próxima requisição daquele usuário consultar o banco, na hora,
+nesta instância (as outras pegam no fim do TTL). Falha ao consultar não derruba ninguém
+(fail-open). Sem o token, o check fica desligado (aviso único no log). O proxy roda no runtime Node
+do Next 16, então importar o core aqui é seguro.
+
+`perms_changed_at` vem de dois carimbos gravados por trigger: global (`auth.rbac_state`, a cada
+mudança em `auth.role_grants` ou `auth.account_type_permissions`) e por usuário
+(`auth.users.perms_changed_at`, a cada mudança em `auth.user_roles` ou
+`auth.user_tenant_permissions`). A mesma RPC registra o último acesso em `auth.users.last_seen_at`
+(no máximo uma gravação a cada 10 min por usuário).
+
+`createKizunaProxy({ guard })`: trava do projeto que roda depois da sessão conferida (já com as
+permissões relidas) e recebe a `ProxySession`; devolve uma resposta para barrar (redirect, 403) ou
+nada para seguir. O cookie reemitido vai junto da resposta da trava.
+
+## Módulos por tipo de conta (`sql/0122`)
+
+Todo cadastro é ADMIN do próprio tenant, então tirar uma permissão do papel tira de todo mundo. A
+matriz `auth.account_type_permissions(account_type, permission_id, allowed)` resolve isso: uma
+linha `allowed = false` **tira** a permissão de todas as contas daquele tipo, subtraída por último
+em `get_auth__effective_permissions` (vence papel e override "allow", como o deny por usuário). Ela
+só restringe — `allowed = true` ou sem linha deixa valer o que os papéis dão.
+
+- Tipo de conta: `auth.fn_auth__account_type(user, tenant)` → `ROOT` para `is_root`; senão o hook do
+  projeto `public.fn_app__account_type(uuid, uuid) RETURNS text` se existir e devolver algo; senão o
+  tipo do tenant. O projeto usa o hook para separar tipos dentro do mesmo tenant (ex.: cliente ×
+  prestador).
+- RPCs (root ativo, conferido no banco por `auth.fn_rbac__is_root_now()` — não só no JWT):
+  `auth.fn_rbac__set_account_type_permissions(p_account_type, p_permission_ids[], p_allowed)`
+  (devolve quantas contas ativas são do tipo) e `auth.fn_rbac__account_type_overview()` (contas por
+  tipo). Leitura da tabela: só root (RLS).
+- Tela pronta: `AccountTypeMatrix` (`@kizuna/core/client/components/rbac/account-type-matrix`) —
+  linhas = módulos (cada um um conjunto de `permissionIds`), colunas = tipos de conta, confirmação
+  "Isto tira “Agenda” de 31 prestadores", um tipo por vez no celular. Dados:
+  `getAccountTypePermissions` / `getAccountTypeOverview` (`account-type-data.ts`). O projeto escolhe os
+  módulos e o que fazer quando um está desligado (página amigável, 403 na API — via `guard`).
 
 ## Token de serviço (`service_role`)
 
