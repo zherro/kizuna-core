@@ -17,7 +17,7 @@ de ambiente.
 | Nome | Arquivo | Código | Aviso | Precisa de |
 | --- | --- | --- | --- | --- |
 | `log` | `channel/log.ts` | imprime no log | imprime no log | nada (só fora de produção) |
-| `twilio-whatsapp` | `channel/twilio.ts` | modelo de autenticação | modelo (ContentSid) ou texto na janela | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, remetente, `TWILIO_WHATSAPP_OTP_CONTENT_SID` / `TWILIO_WHATSAPP_TEMPLATES` |
+| `twilio-whatsapp` | `channel/twilio.ts` | modelo de autenticação (texto no modo Sandbox, só dev) | modelo (ContentSid) ou texto na janela | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, remetente, `TWILIO_WHATSAPP_OTP_CONTENT_SID` (ou `TWILIO_WHATSAPP_OTP_AS_TEXT=1` em dev) / `TWILIO_WHATSAPP_TEMPLATES` |
 | `twilio-sms` | `channel/twilio.ts` | texto (`TWILIO_SMS_OTP_TEXT`) | texto | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM` ou `TWILIO_SMS_MESSAGING_SERVICE_SID` |
 
 ## Escolha por config
@@ -69,6 +69,28 @@ para no `outsideWindow`, porque nesse caso o problema é o texto livre e não o 
    remetente do WhatsApp, para não gerar SMS cobrado sem querer.
 
 Credenciais só por variável de ambiente. Nunca vão para a config nem para o código.
+
+### Testar no Sandbox da Twilio (só dev)
+
+O Sandbox de WhatsApp da Twilio não usa o nosso modelo de autenticação. Para testar o login antes
+de ter remetente e modelo aprovados, ligue o modo texto, que só vale fora de produção:
+
+```bash
+TWILIO_ACCOUNT_SID=AC…
+TWILIO_AUTH_TOKEN=…
+TWILIO_WHATSAPP_FROM=+14155238886   # número do Sandbox (confira no console)
+TWILIO_WHATSAPP_OTP_AS_TEXT=1
+```
+
+1. No console da Twilio, abra *Messaging → Try it out → Send a WhatsApp message* e mande do
+   celular de teste a mensagem `join <palavra>` para o número do Sandbox.
+2. Reinicie o `next dev` e peça o código com esse celular. Ele chega como texto, com o mesmo
+   texto do SMS (`TWILIO_SMS_OTP_TEXT` ou o padrão).
+
+O texto livre só é entregue dentro da janela de 24 h, que o `join` abre. Se passar de um dia,
+mande o `join` de novo. Com `TWILIO_WHATSAPP_OTP_AS_TEXT` ligado, o texto vence mesmo que
+`TWILIO_WHATSAPP_OTP_CONTENT_SID` esteja preenchido. **Em produção a variável é ignorada**, com um
+aviso no log, e o canal volta a exigir o modelo.
 
 ### Por que Messages API + modelo, e não Twilio Verify
 

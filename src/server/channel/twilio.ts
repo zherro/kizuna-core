@@ -35,8 +35,13 @@ export const TWILIO_ENV = {
   /** Remetente SMS (E.164) ou Messaging Service de SMS. Sem eles o SMS fica desligado. */
   smsFrom: 'TWILIO_SMS_FROM',
   smsService: 'TWILIO_SMS_MESSAGING_SERVICE_SID',
-  /** Texto do SMS do código. `{code}` e `{minutes}` são trocados. */
+  /** Texto do SMS do código (e do modo texto do WhatsApp). `{code}` e `{minutes}` são trocados. */
   smsOtpText: 'TWILIO_SMS_OTP_TEXT',
+  /**
+   * `1`/`true` = SÓ FORA DE PRODUÇÃO: o código vai pelo WhatsApp como texto simples, sem modelo
+   * (para o Sandbox da Twilio, que não usa o nosso modelo de autenticação). Ignorado em produção.
+   */
+  whatsappOtpAsText: 'TWILIO_WHATSAPP_OTP_AS_TEXT',
 } as const;
 
 export const TWILIO_SMS_OTP_TEXT_DEFAULT =
@@ -66,6 +71,8 @@ type Settings = {
   token: string;
   sender: Sender | null;
   otpContentSid: string;
+  /** Modo Sandbox: código como texto (só fora de produção). */
+  otpAsText: boolean;
   templates: Record<string, string>;
   smsText: string;
 };
@@ -88,6 +95,21 @@ function parseTemplates(raw: string): Record<string, string> {
   }
 }
 
+let warnedAsTextInProduction = false;
+
+/** `TWILIO_WHATSAPP_OTP_AS_TEXT` ligado e fora de produção. Em produção avisa uma vez e ignora. */
+function otpAsText(env: Env): boolean {
+  if (!/^(1|true|sim|yes)$/i.test(val(env, TWILIO_ENV.whatsappOtpAsText))) return false;
+  if (val(env, 'NODE_ENV') !== 'production') return true;
+  if (!warnedAsTextInProduction) {
+    warnedAsTextInProduction = true;
+    console.warn(
+      `[channel.twilio] ${TWILIO_ENV.whatsappOtpAsText} é só para dev/Sandbox: ignorado em produção`
+    );
+  }
+  return false;
+}
+
 function readSettings(env: Env, transport: TwilioTransport): Settings {
   const from = val(env, transport === 'whatsapp' ? TWILIO_ENV.whatsappFrom : TWILIO_ENV.smsFrom);
   const service = val(
@@ -99,7 +121,9 @@ function readSettings(env: Env, transport: TwilioTransport): Settings {
     token: val(env, TWILIO_ENV.authToken),
     sender: service ? { service } : from ? { from } : null,
     otpContentSid: val(env, TWILIO_ENV.whatsappOtpContentSid),
-    templates: transport === 'whatsapp' ? parseTemplates(val(env, TWILIO_ENV.whatsappTemplates)) : {},
+    otpAsText: transport === 'whatsapp' && otpAsText(env),
+    templates:
+      transport === 'whatsapp' ? parseTemplates(val(env, TWILIO_ENV.whatsappTemplates)) : {},
     smsText: val(env, TWILIO_ENV.smsOtpText) || TWILIO_SMS_OTP_TEXT_DEFAULT,
   };
 }
@@ -128,7 +152,9 @@ export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel
   function configured(s: Settings, capability: ChannelCapability): boolean {
     if (!s.sid || !s.token || !s.sender) return false;
     if (!wa) return true;
-    return capability === 'code' ? !!s.otpContentSid : Object.keys(s.templates).length > 0;
+    return capability === 'code'
+      ? !!s.otpContentSid || s.otpAsText
+      : Object.keys(s.templates).length > 0;
   }
 
   async function post(
@@ -225,16 +251,21 @@ export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel
         s.sender && 'service' in s.sender
           ? { ValidityPeriod: String(Math.max(1, Math.min(36000, payload.expiresInSec))) }
           : {};
-      const content: Record<string, string> = wa
-        ? {
-            ContentSid: s.otpContentSid,
-            ContentVariables: JSON.stringify({ '1': payload.code }),
-          }
-        : {
-            Body: s.smsText
-              .replaceAll('{code}', payload.code)
-              .replaceAll('{minutes}', String(Math.max(1, Math.round(payload.expiresInSec / 60)))),
-          };
+      // WhatsApp de verdade = modelo de autenticação; texto só no SMS e no modo Sandbox (dev).
+      const content: Record<string, string> =
+        wa && !s.otpAsText
+          ? {
+              ContentSid: s.otpContentSid,
+              ContentVariables: JSON.stringify({ '1': payload.code }),
+            }
+          : {
+              Body: s.smsText
+                .replaceAll('{code}', payload.code)
+                .replaceAll(
+                  '{minutes}',
+                  String(Math.max(1, Math.round(payload.expiresInSec / 60)))
+                ),
+            };
       const r = await post(s, to, content, extra);
       return {
         ok: r.ok,
@@ -263,7 +294,8 @@ export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel
         }
         if (!wa) return fail('sms não usa modelo');
         const contentSid = s.templates[m.name];
-        if (!contentSid) return fail(`modelo "${m.name}" sem ContentSid em ${TWILIO_ENV.whatsappTemplates}`);
+        if (!contentSid)
+          return fail(`modelo "${m.name}" sem ContentSid em ${TWILIO_ENV.whatsappTemplates}`);
         const vars = Object.fromEntries((m.params ?? []).map((p, i) => [String(i + 1), p]));
         return post(s, to, {
           ContentSid: contentSid,

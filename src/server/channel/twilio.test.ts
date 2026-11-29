@@ -159,6 +159,64 @@ describe('twilio-whatsapp: código', () => {
   });
 });
 
+describe('twilio-whatsapp: modo Sandbox (código como texto)', () => {
+  const SANDBOX = {
+    TWILIO_ACCOUNT_SID: SID,
+    TWILIO_AUTH_TOKEN: 'token-teste',
+    TWILIO_WHATSAPP_FROM: '+14155238886',
+    TWILIO_WHATSAPP_OTP_AS_TEXT: '1',
+    NODE_ENV: 'development',
+  };
+
+  it('fora de produção: manda o código como texto, sem precisar de modelo', async () => {
+    const { ch, calls } = channel('whatsapp', SANDBOX);
+    expect(ch.isConfigured('code')).toBe(true);
+    expect(await ch.sendCode(payload)).toMatchObject({ ok: true, provider: 'twilio-whatsapp' });
+    const { form } = calls[0];
+    expect(form.get('To')).toBe('whatsapp:+5565999998888');
+    expect(form.get('From')).toBe('whatsapp:+14155238886');
+    expect(form.get('Body')).toBe(
+      'Seu código de acesso é 482913. Vale 5 min. Não passe para ninguém.'
+    );
+    expect(form.has('ContentSid')).toBe(false);
+  });
+
+  it('ligado mesmo com modelo configurado: o texto vence (é o que o Sandbox aceita)', async () => {
+    const { ch, calls } = channel('whatsapp', {
+      ...SANDBOX,
+      TWILIO_WHATSAPP_OTP_CONTENT_SID: 'HX_auth',
+    });
+    await ch.sendCode(payload);
+    expect(calls[0].form.has('ContentSid')).toBe(false);
+    expect(calls[0].form.get('Body')).toContain('482913');
+  });
+
+  it('em produção é ignorado: sem modelo o canal fica desligado; com modelo, vai o modelo', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const semModelo = channel('whatsapp', { ...SANDBOX, NODE_ENV: 'production' });
+    expect(semModelo.ch.isConfigured('code')).toBe(false);
+    expect(await semModelo.ch.sendCode(payload)).toMatchObject({
+      ok: false,
+      error: 'not_configured',
+    });
+    expect(semModelo.fn).not.toHaveBeenCalled();
+
+    const comModelo = channel('whatsapp', {
+      ...SANDBOX,
+      NODE_ENV: 'production',
+      TWILIO_WHATSAPP_OTP_CONTENT_SID: 'HX_auth',
+    });
+    await comModelo.ch.sendCode(payload);
+    expect(comModelo.calls[0].form.get('ContentSid')).toBe('HX_auth');
+    expect(comModelo.calls[0].form.has('Body')).toBe(false);
+  });
+
+  it('desligado (padrão): exige o modelo, como antes', () => {
+    const { ch } = channel('whatsapp', { ...SANDBOX, TWILIO_WHATSAPP_OTP_AS_TEXT: '' });
+    expect(ch.isConfigured('code')).toBe(false);
+  });
+});
+
 describe('twilio-whatsapp: avisos', () => {
   it('modelo: nome do nosso lado → ContentSid, params → {{1}}, {{2}}', async () => {
     const { ch, calls } = channel('whatsapp');
@@ -214,7 +272,10 @@ describe('twilio-whatsapp: avisos', () => {
     ).toMatchObject({ ok: false, outsideWindow: true });
     const cheia = channel('whatsapp', BASE_ENV, fakeFetch(503, {})).ch;
     expect(
-      await cheia.sendMessage({ to: '5565999998888', message: { kind: 'template', name: 'aviso_pago' } })
+      await cheia.sendMessage({
+        to: '5565999998888',
+        message: { kind: 'template', name: 'aviso_pago' },
+      })
     ).toMatchObject({ ok: false, retryable: true, status: 503 });
   });
 
