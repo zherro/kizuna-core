@@ -56,3 +56,37 @@ describe('otp signup', () => {
     expect(payload.p_user_uid).toBeNull();
   });
 });
+
+describe('otp: mensagens para quem lê no celular', () => {
+  const erro = (reason: string) => vi.fn(async () => Response.json({ ok: false, reason }));
+
+  it.each([
+    ['invalid', 400, 'Código errado. Confira os números e tente de novo.'],
+    ['expired', 400, 'Esse código venceu. Peça um novo.'],
+    ['too_many_attempts', 429, 'Você errou o código muitas vezes. Peça um novo.'],
+  ])('verify %s → %i com texto acentuado e próximo passo', async (reason, status, message) => {
+    const res = await createOtpVerifyHandler(erro(reason), { config })(
+      req({ phone: '(65) 99999-0010', code: '000000' })
+    );
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ message, reason });
+  });
+
+  it('verify: código incompleto diz quantos números faltam digitar', async () => {
+    const res = await createOtpVerifyHandler(vi.fn(), { config })(
+      req({ phone: '(65) 99999-0011', code: '12' })
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toBe('Digite o celular e os 6 números do código.');
+  });
+
+  it('request: cooldown diz quanto esperar', async () => {
+    const rpc = vi.fn(async () => Response.json({ message: 'otp_cooldown' }, { status: 400 }));
+    const res = await createOtpRequestHandler(rpc, { config: { ...config, cooldownSec: 90 } })(
+      req({ phone: '(65) 99999-0012' })
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('90');
+    expect((await res.json()).message).toBe('Espere 2 minutos para pedir outro código.');
+  });
+});

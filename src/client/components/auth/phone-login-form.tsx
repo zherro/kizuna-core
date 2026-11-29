@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { AlertCircle } from 'lucide-react';
 import { useAuth, type PublicSession } from '../../providers/auth-provider';
 import { TurnstileWidget } from '../captcha';
 import { Button } from '../ui/button';
@@ -35,6 +36,23 @@ function formatPhone(value: string): string {
   if (d.length <= 2) return d.length ? `(${d}` : '';
   if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+/**
+ * Erro do passo atual, logo abaixo do campo (ligado por `aria-describedby`). Ícone + texto: não
+ * depende só da cor para ser notado.
+ */
+function FieldError({ id, message }: { id: string; message: string }) {
+  return (
+    <p
+      id={id}
+      role="alert"
+      className="flex items-start gap-1.5 text-sm font-medium text-red-700 dark:text-red-400"
+    >
+      <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>{message}</span>
+    </p>
+  );
 }
 
 /**
@@ -82,7 +100,7 @@ export function PhoneLoginForm({
       });
       const data = (await res.json().catch(() => ({}))) as RequestResponse;
       if (!res.ok) {
-        setError(data.message || 'Não foi possível enviar o código.');
+        setError(data.message || 'Não conseguimos enviar o código. Tente de novo.');
         setCaptchaToken(null);
         setCaptchaKey((k) => k + 1);
         return;
@@ -93,7 +111,7 @@ export function PhoneLoginForm({
       setCode('');
       setStep('code');
     } catch {
-      setError('Erro de conexão com o servidor.');
+      setError('Sem conexão. Confira a internet e tente de novo.');
       setCaptchaToken(null);
       setCaptchaKey((k) => k + 1);
     } finally {
@@ -116,20 +134,20 @@ export function PhoneLoginForm({
       };
       if (purpose === 'verify_phone') {
         if (!res.ok) {
-          setError(data.message || 'Código inválido.');
+          setError(data.message || 'Código errado. Confira os números e tente de novo.');
           return;
         }
         onVerified?.();
         return;
       }
       if (!res.ok || !data.user) {
-        setError(data.message || 'Código inválido.');
+        setError(data.message || 'Código errado. Confira os números e tente de novo.');
         return;
       }
       setUser(data.user);
       onSuccess?.(data.user);
     } catch {
-      setError('Erro de conexão com o servidor.');
+      setError('Sem conexão. Confira a internet e tente de novo.');
     } finally {
       setBusy(false);
     }
@@ -160,8 +178,11 @@ export function PhoneLoginForm({
               className="h-12 text-base"
               value={phone}
               onChange={(e) => setPhone(formatPhone(e.target.value))}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'otp-phone-error otp-phone-hint' : 'otp-phone-hint'}
             />
-            <p className="text-sm text-muted-foreground">
+            {error ? <FieldError id="otp-phone-error" message={error} /> : null}
+            <p id="otp-phone-hint" className="text-sm text-muted-foreground">
               {purpose === 'verify_phone'
                 ? 'Vamos enviar um código para confirmar o número.'
                 : 'Vamos enviar um código de acesso.'}
@@ -196,9 +217,15 @@ export function PhoneLoginForm({
               placeholder={'0'.repeat(codeLength)}
               className="h-12 text-center text-lg tracking-[0.4em]"
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D+/g, '').slice(0, codeLength))}
+              onChange={(e) => {
+                setCode(e.target.value.replace(/\D+/g, '').slice(0, codeLength));
+                if (error) setError(null);
+              }}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'otp-code-error' : undefined}
               autoFocus
             />
+            {error ? <FieldError id="otp-code-error" message={error} /> : null}
           </div>
           <Button
             type="submit"
@@ -238,15 +265,6 @@ export function PhoneLoginForm({
           </div>
         </form>
       )}
-
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300"
-        >
-          {error}
-        </p>
-      ) : null}
 
       {onBack ? (
         <button

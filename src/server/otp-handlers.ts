@@ -42,8 +42,19 @@ function parsePurpose(value: unknown): OtpPurpose {
   return value === 'verify_phone' || value === 'signup' ? value : 'login';
 }
 
+/** "1 minuto", "5 minutos", "30 segundos" — quanto esperar, dito por extenso para quem lê no celular. */
+function tempoDeEspera(sec: number): string {
+  const s = Math.max(1, Math.ceil(Number(sec) || 0));
+  if (s < 60) return s === 1 ? '1 segundo' : `${s} segundos`;
+  const min = Math.ceil(s / 60);
+  return min === 1 ? '1 minuto' : `${min} minutos`;
+}
+
 function disabled(): Response {
-  return NextResponse.json({ message: 'Login por telefone indisponivel.' }, { status: 404 });
+  return NextResponse.json(
+    { message: 'Entrar pelo celular não está disponível agora. Use outra forma de entrar.' },
+    { status: 404 }
+  );
 }
 
 async function readJson<T>(request: Request): Promise<T | null> {
@@ -64,11 +75,17 @@ export function createOtpRequestHandler(pgrstRpc: PgrstRpc, options: OtpHandlerO
 
     const body = await readJson<OtpRequestBody>(request);
     if (!body)
-      return NextResponse.json({ message: 'Corpo da requisicao invalido.' }, { status: 400 });
+      return NextResponse.json(
+        { message: 'Não entendemos o pedido. Recarregue a página e tente de novo.' },
+        { status: 400 }
+      );
 
     const phone = normalizeBrMobile(body.phone);
     if (!phone) {
-      return NextResponse.json({ message: 'Informe um celular valido com DDD.' }, { status: 400 });
+      return NextResponse.json(
+        { message: 'Esse número não parece um celular. Digite o DDD e os 9 dígitos.' },
+        { status: 400 }
+      );
     }
     const purpose = parsePurpose(body.purpose);
 
@@ -85,7 +102,9 @@ export function createOtpRequestHandler(pgrstRpc: PgrstRpc, options: OtpHandlerO
       const lock = checkLockout(key);
       if (lock.locked) {
         return NextResponse.json(
-          { message: 'Muitos pedidos seguidos. Aguarde um pouco e tente de novo.' },
+          {
+            message: `Muitos pedidos seguidos. Espere ${tempoDeEspera(lock.retryAfterSec)} e tente de novo.`,
+          },
           { status: 429, headers: { 'Retry-After': String(lock.retryAfterSec) } }
         );
       }
@@ -95,7 +114,7 @@ export function createOtpRequestHandler(pgrstRpc: PgrstRpc, options: OtpHandlerO
     if (!captcha.ok) {
       return NextResponse.json(
         {
-          message: 'Verificacao de seguranca falhou. Recarregue a pagina e tente novamente.',
+          message: 'A verificação de segurança falhou. Recarregue a página e tente de novo.',
           error: apiError({ code: '400', message: 'captcha_failed', details: captcha.reason }),
         },
         { status: 400 }
@@ -127,19 +146,19 @@ export function createOtpRequestHandler(pgrstRpc: PgrstRpc, options: OtpHandlerO
         const message = String(data?.message ?? '');
         if (message.includes('otp_cooldown')) {
           return NextResponse.json(
-            { message: 'Aguarde um minuto antes de pedir outro codigo.' },
+            { message: `Espere ${tempoDeEspera(cfg.cooldownSec)} para pedir outro código.` },
             { status: 429, headers: { 'Retry-After': String(cfg.cooldownSec) } }
           );
         }
         if (message.includes('otp_daily_limit')) {
           return NextResponse.json(
-            { message: 'Limite de codigos para este numero atingido hoje.' },
+            { message: 'Esse número já pediu muitos códigos hoje. Tente de novo amanhã.' },
             { status: 429 }
           );
         }
         console.error('[auth.otp] create_failed', { requestId, status: rpcRes.status, message });
         return NextResponse.json(
-          { message: 'Nao foi possivel enviar o codigo agora.' },
+          { message: 'Não conseguimos enviar o código agora. Tente de novo em instantes.' },
           { status: 500 }
         );
       }
@@ -159,7 +178,7 @@ export function createOtpRequestHandler(pgrstRpc: PgrstRpc, options: OtpHandlerO
           error: sent.error,
         });
         return NextResponse.json(
-          { message: 'Nao foi possivel enviar o codigo agora.' },
+          { message: 'Não conseguimos enviar o código agora. Tente de novo em instantes.' },
           { status: 503 }
         );
       }
@@ -170,7 +189,7 @@ export function createOtpRequestHandler(pgrstRpc: PgrstRpc, options: OtpHandlerO
         provider: sent.provider,
       });
       return NextResponse.json({
-        message: 'Enviamos um codigo para o seu celular.',
+        message: 'Enviamos um código para o seu celular.',
         phone: maskPhone(phone),
         expiresInSec: cfg.ttlSec,
         resendInSec: cfg.cooldownSec,
@@ -182,7 +201,7 @@ export function createOtpRequestHandler(pgrstRpc: PgrstRpc, options: OtpHandlerO
         error: error instanceof Error ? error.message : String(error),
       });
       return NextResponse.json(
-        { message: 'Erro inesperado. Tente novamente mais tarde.' },
+        { message: 'Algo deu errado do nosso lado. Tente de novo em instantes.' },
         { status: 500 }
       );
     }
@@ -190,11 +209,14 @@ export function createOtpRequestHandler(pgrstRpc: PgrstRpc, options: OtpHandlerO
 }
 
 const VERIFY_ERRORS: Record<string, { status: number; message: string }> = {
-  invalid: { status: 400, message: 'Codigo invalido.' },
-  expired: { status: 400, message: 'Codigo expirado. Peca um novo.' },
-  too_many_attempts: { status: 429, message: 'Muitas tentativas. Peca um novo codigo.' },
-  phone_in_use: { status: 409, message: 'Este celular ja esta ligado a outra conta.' },
-  blocked: { status: 403, message: 'Esta conta esta bloqueada.' },
+  invalid: { status: 400, message: 'Código errado. Confira os números e tente de novo.' },
+  expired: { status: 400, message: 'Esse código venceu. Peça um novo.' },
+  too_many_attempts: { status: 429, message: 'Você errou o código muitas vezes. Peça um novo.' },
+  phone_in_use: {
+    status: 409,
+    message: 'Esse celular já está em outra conta. Entre por ela ou use outro número.',
+  },
+  blocked: { status: 403, message: 'Esta conta está bloqueada. Fale com o suporte.' },
 };
 
 /** `POST /api/auth/otp/verify` — `{ phone, code, purpose? }`. Em `login`, abre a sessão. */
@@ -209,7 +231,7 @@ export function createOtpVerifyHandler(pgrstRpc: PgrstRpc, options: OtpHandlerOp
     const code = String(body?.code ?? '').replace(/\D+/g, '');
     if (!phone || code.length !== cfg.codeLength) {
       return NextResponse.json(
-        { message: 'Informe o celular e o codigo recebido.' },
+        { message: `Digite o celular e os ${cfg.codeLength} números do código.` },
         { status: 400 }
       );
     }
@@ -228,7 +250,9 @@ export function createOtpVerifyHandler(pgrstRpc: PgrstRpc, options: OtpHandlerOp
       const lock = checkLockout(key);
       if (lock.locked) {
         return NextResponse.json(
-          { message: 'Muitas tentativas. Aguarde antes de tentar de novo.' },
+          {
+            message: `Muitas tentativas. Espere ${tempoDeEspera(lock.retryAfterSec)} e tente de novo.`,
+          },
           { status: 429, headers: { 'Retry-After': String(lock.retryAfterSec) } }
         );
       }
@@ -251,7 +275,7 @@ export function createOtpVerifyHandler(pgrstRpc: PgrstRpc, options: OtpHandlerOp
       if (!rpcRes.ok) {
         console.error('[auth.otp] verify_rpc_failed', { requestId, status: rpcRes.status });
         return NextResponse.json(
-          { message: 'Nao foi possivel validar o codigo agora.' },
+          { message: 'Não conseguimos conferir o código agora. Tente de novo em instantes.' },
           { status: 500 }
         );
       }
@@ -278,7 +302,10 @@ export function createOtpVerifyHandler(pgrstRpc: PgrstRpc, options: OtpHandlerOp
 
       const session = issueSessionFromLoginResult(data, { displayName: maskPhone(phone) });
       if (!session) {
-        return NextResponse.json({ message: 'Nao foi possivel entrar agora.' }, { status: 500 });
+        return NextResponse.json(
+          { message: 'Não conseguimos entrar agora. Tente de novo em instantes.' },
+          { status: 500 }
+        );
       }
 
       console.info('[auth.otp] login', {
@@ -301,7 +328,7 @@ export function createOtpVerifyHandler(pgrstRpc: PgrstRpc, options: OtpHandlerOp
         error: error instanceof Error ? error.message : String(error),
       });
       return NextResponse.json(
-        { message: 'Erro inesperado. Tente novamente mais tarde.' },
+        { message: 'Algo deu errado do nosso lado. Tente de novo em instantes.' },
         { status: 500 }
       );
     }
