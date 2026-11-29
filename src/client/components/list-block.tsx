@@ -114,6 +114,8 @@ export type ListBlockConfig = {
     label: string;
     hrefBase: string;
     icon?: 'edit' | 'review';
+    /** `outline` = botão discreto (telas do dono, onde a ação é rotineira). Padrão: cheio. */
+    variant?: 'primary' | 'outline';
   };
   /**
    * Ação extra por linha (ex.: "Impulsionar" em Minhas publicações). `href` com `{campo}` trocado
@@ -126,6 +128,9 @@ export type ListBlockConfig = {
   };
   statusFilter?: {
     defaultValue?: string;
+    /** Valor do botão de filtro (padrão `pending`) e o texto dele (padrão "Pendentes"). */
+    value?: string;
+    label?: string;
   };
   /**
    * Switch liga/desliga por linha (ex.: "Ativo" em /painel/meus-servicos): PATCH só com
@@ -196,6 +201,8 @@ export type ListBlockConfig = {
     /** Key into `ICON_MAP`. */
     icon?: string;
     singularName?: string;
+    /** Plural para a contagem ("3 serviços"); sem ele, "registros". */
+    pluralName?: string;
     /** Título do estado "busca/filtro sem resultado". Padrão: `Nenhum {singularName} encontrado`. */
     notFoundMessage?: string;
     fields?: Record<string, FieldDisplayConfig>;
@@ -376,7 +383,9 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  {`${total} ${total === 1 ? 'registro' : 'registros'}`}
+                  {total === 1
+                    ? `1 ${config.displayConfig?.pluralName ? singularName.toLowerCase() : 'registro'}`
+                    : `${total} ${config.displayConfig?.pluralName ?? 'registros'}`}
                 </p>
               )}
             </div>
@@ -414,10 +423,12 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
                 type="button"
                 variant={statusFilter ? 'default' : 'outline'}
                 aria-pressed={Boolean(statusFilter)}
-                onClick={() => setStatusFilter(statusFilter ? '' : 'pending')}
+                onClick={() =>
+                  setStatusFilter(statusFilter ? '' : (config.statusFilter?.value ?? 'pending'))
+                }
                 className="shrink-0"
               >
-                Pendentes
+                {config.statusFilter.label ?? 'Pendentes'}
               </Button>
             ) : null}
             <Button
@@ -581,8 +592,15 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
                   <Link
                     href={`${config.action.hrefBase}/${item.id}`}
                     className={cn(
-                      buttonVariants({ size: 'sm' }),
-                      'h-8 w-full justify-center bg-brand text-xs text-brand-foreground shadow-md shadow-brand/25 transition-[background-color,box-shadow] duration-300 hover:bg-brand/90 hover:shadow-lg hover:shadow-brand/30 sm:w-auto'
+                      config.action.variant === 'outline'
+                        ? cn(
+                            buttonVariants({ size: 'sm', variant: 'outline' }),
+                            'h-10 w-full justify-center text-sm sm:w-auto'
+                          )
+                        : cn(
+                            buttonVariants({ size: 'sm' }),
+                            'h-8 w-full justify-center bg-brand text-xs text-brand-foreground shadow-md shadow-brand/25 transition-[background-color,box-shadow] duration-300 hover:bg-brand/90 hover:shadow-lg hover:shadow-brand/30 sm:w-auto'
+                          )
                     )}
                   >
                     {ActionIcon ? <ActionIcon className="h-3.5 w-3.5" /> : null}
@@ -593,6 +611,8 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
             ))}
           </ul>
 
+          {/* Uma página só: sem "Página 1 de 1 · Anterior · Próxima" (só ruído). */}
+          {totalPages > 1 ? (
           <div className="flex items-center justify-between border-t border-border pt-3">
             <p className="text-xs text-muted-foreground">
               Página {page} de {totalPages || 1}
@@ -618,6 +638,7 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
               </Button>
             </div>
           </div>
+          ) : null}
         </>
       )}
     </div>
