@@ -104,6 +104,15 @@ export function isPanelNavItemAccessible(
   );
 }
 
+/**
+ * Login de celular (`+5565999990002`) vira "(65) 99999-0002" no cartão da pessoa do menu em grade;
+ * qualquer outro texto (e-mail, CNPJ, ID) passa igual.
+ */
+function subtituloLegivel(texto: string): string {
+  const m = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(texto.trim());
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : texto;
+}
+
 export type PanelShellBranding = {
   /** Small uppercase kicker above the brand name in the sidebar header. */
   kicker: string;
@@ -548,7 +557,9 @@ export function PanelShellBase({
             <div className="min-w-0 flex-1">
               <p className="truncate text-lg font-medium text-foreground">{user?.name}</p>
               {user?.subtitle ? (
-                <p className="truncate text-[0.9375rem] text-muted-foreground">{user.subtitle}</p>
+                <p className="truncate text-[0.9375rem] text-muted-foreground">
+                  {subtituloLegivel(user.subtitle)}
+                </p>
               ) : null}
             </div>
             {userProfileHref ? (
@@ -571,6 +582,22 @@ export function PanelShellBase({
               }}
             >
               {mobileMenuTop}
+            </div>
+          ) : null}
+
+          {/* Sessão ainda carregando (celular lento, 1º acesso): blocos no formato da grade em vez
+              de um menu vazio só com "Sair". */}
+          {!user ? (
+            <div aria-busy="true" aria-label="Carregando o menu" className="flex flex-col gap-3">
+              <span className="h-5 w-28 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+              <div className="grid grid-cols-4 gap-x-1 gap-y-4">
+                {Array.from({ length: 8 }, (_, i) => (
+                  <div key={i} className="flex flex-col items-center gap-1.5">
+                    <span className="size-14 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none" />
+                    <span className="h-3 w-12 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+                  </div>
+                ))}
+              </div>
             </div>
           ) : null}
 
