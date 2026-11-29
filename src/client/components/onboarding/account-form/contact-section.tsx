@@ -54,6 +54,9 @@ export function ContactSection({ formik, emailVerified, phoneVerified, onVerifie
       title="Contato e verificação"
       description="Contato verificado deixa você avaliar, comentar e anunciar."
     >
+      {/* Sem e-mail (entrou pelo celular): nada de "E-mail pendente" — o celular verificado já
+          vale como contato. */}
+      {formik.values.email ? (
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <Mail className="h-4 w-4" />
@@ -77,6 +80,7 @@ export function ContactSection({ formik, emailVerified, phoneVerified, onVerifie
           ) : null}
         </div>
       </div>
+      ) : null}
 
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">

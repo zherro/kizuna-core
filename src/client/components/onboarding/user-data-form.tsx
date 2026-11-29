@@ -499,7 +499,9 @@ export function AccountForm({
       phone: String(existingRecord.phone ?? ''),
       // `user_data.email` is often blank on older rows — the account's real e-mail is the login
       // itself (`user.login`), so fall back to it instead of showing an empty, "not loaded" field.
-      email: String(existingRecord.email || user?.login || ''),
+      // Só quando o login É um e-mail: quem entrou pelo celular tem o número no login, e ele não
+      // pode aparecer como "E-mail pendente".
+      email: String(existingRecord.email || (user?.login?.includes('@') ? user.login : '')),
       documentType: docType,
       documentNumber: applyDocumentMask(docType, String(existingRecord.documentNumber ?? '')),
       birthDate: existingRecord.birthDate ? String(existingRecord.birthDate).slice(0, 10) : '',
@@ -518,7 +520,7 @@ export function AccountForm({
   // default the read-only e-mail field to the account's login so it isn't shown empty.
   useEffect(() => {
     if (existingRecord || existingId !== null) return;
-    if (!user?.login || formik.values.email) return;
+    if (!user?.login || !user.login.includes('@') || formik.values.email) return;
     formik.resetForm({ values: { ...formik.values, email: user.login } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existingRecord, existingId, user?.login]);

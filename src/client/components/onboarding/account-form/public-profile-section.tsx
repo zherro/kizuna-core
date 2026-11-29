@@ -64,7 +64,12 @@ export function PublicProfileSection({ formik }: { formik: AccountFormik }) {
       >
         <QuillEditor
           value={formik.values.bio}
-          onChange={(value) => formik.setFieldValue('bio', value)}
+          // Editor vazio devolve "<p></p>": vira '' para não marcar o formulário como alterado
+          // (a barra "Alterações não salvas" aparecia só de abrir a tela).
+          onChange={(value) => {
+            const next = stripHtml(value).trim() === '' ? '' : value;
+            if (next !== formik.values.bio) void formik.setFieldValue('bio', next);
+          }}
           placeholder="Conte um pouco sobre você e o que você faz..."
           video={false}
           headings={false}
