@@ -563,7 +563,16 @@ export function PanelShellBase({
             ) : null}
           </div>
 
-          {mobileMenuTop}
+          {mobileMenuTop ? (
+            // Um link dentro do conteúdo do app navega: fecha a grade, como os itens do menu.
+            <div
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest('a')) setMobileOpen(false);
+              }}
+            >
+              {mobileMenuTop}
+            </div>
+          ) : null}
 
           {visibleNavigationGroups.map((group, groupIndex) => {
             const tituloId = `menu-grade-${groupIndex}`;
