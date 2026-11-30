@@ -16,6 +16,15 @@ export {
 } from './auth';
 
 export {
+  VER_COMO_COOKIE_ROOT,
+  VER_COMO_TTL,
+  VER_COMO_ALLOWLIST,
+  ehImpersonada,
+  verComoBloqueia,
+  mensagemSoLeitura,
+} from './ver-como';
+
+export {
   createLoginHandler,
   createRegisterHandler,
   createLogoutHandler,

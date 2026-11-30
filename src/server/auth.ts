@@ -16,6 +16,10 @@ export type SessionPayload = {
   is_root?: boolean;
   /** Emissão do JWT (segundos) — gravado pelo jsonwebtoken; usado para "login recente". */
   iat?: number;
+  /** Ver como usuário: user_id do root que iniciou a sessão impersonada. */
+  impersonado_por?: string;
+  impersonado_por_nome?: string;
+  impersonacao_log_id?: string;
 };
 
 function getJwtSecret(): string {
