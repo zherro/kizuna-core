@@ -6,6 +6,7 @@ import { useConversationMessages } from './use-conversation-messages';
 import { MessageList } from './message-list';
 import { MessageListSkeleton } from './message-list-skeleton';
 import { MessageInput } from './message-input';
+import { AvatarIniciais } from './conversation-list';
 
 export function ChatWindow({
   conversation,
@@ -24,22 +25,22 @@ export function ChatWindow({
 
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-[var(--ui-radius-card,1rem)] border-[length:var(--ui-border-w-card,1px)] border-border shadow-[shadow:var(--ui-shadow-item,0_0_#0000)] bg-card">
-      <div className="flex items-center gap-2 border-b border-border bg-muted/20 px-4 py-3">
+      <div className="flex items-center gap-2 border-b border-border px-2 py-1.5 lg:px-4">
         {onBack && (
+          // Alvo de 44 px: no celular é o único jeito de voltar à lista.
           <button
             type="button"
             onClick={onBack}
-            aria-label="Voltar"
-            className="text-muted-foreground lg:hidden"
+            aria-label="Voltar para as conversas"
+            className="grid size-11 shrink-0 place-items-center rounded-full text-foreground transition hover:bg-muted lg:hidden"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-5 w-5" />
           </button>
         )}
-        <div className="min-w-0">
-          <p className="line-clamp-1 text-sm font-semibold">
-            {conversation.other?.displayName ?? 'Conversa'}
-          </p>
-        </div>
+        <AvatarIniciais nome={conversation.other?.displayName} className="size-9 text-sm" />
+        <p className="line-clamp-1 min-w-0 text-[0.9375rem] font-medium">
+          {conversation.other?.displayName ?? 'Conversa'}
+        </p>
       </div>
 
       {renderContextBanner ? renderContextBanner(conversation) : null}

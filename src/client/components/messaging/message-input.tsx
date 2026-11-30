@@ -1,7 +1,6 @@
 'use client';
 import { useState } from 'react';
 import { SendHorizonal } from 'lucide-react';
-import { Button } from '../ui/button';
 
 export function MessageInput({
   disabled,
@@ -19,7 +18,8 @@ export function MessageInput({
   };
   return (
     <form
-      className="flex items-end gap-2 border-t border-border bg-background p-3"
+      // Respeita a barra do iPhone (safe-area) para o botão de enviar não ficar embaixo dela.
+      className="flex items-end gap-2 border-t border-border bg-background px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -35,18 +35,19 @@ export function MessageInput({
           }
         }}
         rows={1}
-        placeholder="Digite sua mensagem…"
+        placeholder="Escreva sua mensagem"
         aria-label="Mensagem"
-        className="max-h-32 min-h-9 flex-1 resize-none rounded-2xl border border-input bg-card px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        // 16 px: abaixo disso o iPhone dá zoom ao tocar no campo.
+        className="max-h-32 min-h-11 flex-1 resize-none rounded-3xl border border-input bg-card px-4 py-2.5 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
-      <Button
+      <button
         type="submit"
-        size="icon"
         disabled={disabled || !text.trim()}
         aria-label="Enviar mensagem"
+        className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
       >
-        <SendHorizonal className="h-4 w-4" />
-      </Button>
+        <SendHorizonal className="h-5 w-5" />
+      </button>
     </form>
   );
 }

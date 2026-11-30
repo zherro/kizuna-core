@@ -4,10 +4,14 @@ import type { ChatConversationSummary } from '../../../types';
 import { fetchConversations } from './messaging-api';
 import { useMessagingConfig } from './use-messaging-config';
 
-export function useConversations() {
+/**
+ * `initialItems`: 1ª página já lida no servidor (a página do chat passa) — a lista aparece na hora,
+ * sem esperar a 1ª chamada do cliente; o polling segue atualizando por cima.
+ */
+export function useConversations(initialItems?: ChatConversationSummary[]) {
   const cfg = useMessagingConfig();
-  const [items, setItems] = useState<ChatConversationSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<ChatConversationSummary[]>(initialItems ?? []);
+  const [loading, setLoading] = useState(initialItems === undefined);
   const [error, setError] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 

@@ -28,7 +28,7 @@ export function MessageBubble({
       <div className={cn('flex max-w-[85%] flex-col', mine ? 'items-end' : 'items-start')}>
         <div
           className={cn(
-            'rounded-2xl px-3 py-2 text-sm shadow-sm',
+            'rounded-2xl px-3.5 py-2 text-[0.9375rem] leading-snug shadow-sm',
             mine
               ? 'rounded-br-md bg-primary text-primary-foreground'
               : 'rounded-bl-md border border-border bg-card',

@@ -13,11 +13,14 @@ function initialActiveUid(): string | null {
 
 export function ChatShell({
   renderContextBanner,
+  initialItems,
 }: {
   renderContextBanner?: (conversation: ChatConversationSummary) => ReactNode;
+  /** 1ª página de conversas lida no servidor: a lista abre sem "carregando". */
+  initialItems?: ChatConversationSummary[];
 } = {}) {
   const { user } = useAuth();
-  const { items, loading, refresh, markReadLocally } = useConversations();
+  const { items, loading, refresh, markReadLocally } = useConversations(initialItems);
   const [activeUid, setActiveUid] = useState<string | null>(initialActiveUid);
 
   const active = items.find((x) => x.uid === activeUid) ?? null;
@@ -60,7 +63,7 @@ export function ChatShell({
           />
         ) : (
           <div className="hidden h-full items-center justify-center rounded-[var(--ui-radius-card,1rem)] border-[length:var(--ui-border-w-card,1px)] border-border shadow-[shadow:var(--ui-shadow-item,0_0_#0000)] bg-card text-sm text-muted-foreground lg:flex">
-            Selecione uma conversa
+            Escolha uma conversa para ler
           </div>
         )}
       </div>
