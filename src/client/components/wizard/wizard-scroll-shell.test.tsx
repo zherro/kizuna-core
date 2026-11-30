@@ -93,11 +93,11 @@ describe('<Wizard variant="scroll">', () => {
     expect(submitResourceMock).toHaveBeenCalled();
   });
 
-  it('only shows Concluir, enabled at the last step', async () => {
+  it('shows Continuar before the last step and Concluir only at the last one', async () => {
     renderScroll();
-    expect(screen.queryByRole('button', { name: /continuar/i })).toBeNull();
-    const concluir = screen.getByRole('button', { name: /concluir/i });
-    expect((concluir as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /concluir/i })).toBeNull();
+    const continuar = screen.getByRole('button', { name: /continuar/i });
+    expect((continuar as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: /responder A/i }));
     await screen.findByRole('button', { name: /responder B/i });
@@ -111,6 +111,7 @@ describe('<Wizard variant="scroll">', () => {
         (screen.getByRole('button', { name: /concluir/i }) as HTMLButtonElement).disabled
       ).toBe(false);
     });
+    expect(screen.queryByRole('button', { name: /continuar/i })).toBeNull();
   });
 
   it('renders the layout toggle and remembers the choice', async () => {

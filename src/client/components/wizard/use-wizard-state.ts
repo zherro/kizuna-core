@@ -21,6 +21,11 @@ export interface UseWizardStateOptions<S> {
   /** Full resource record to seed the persister baseline (edit/review) so the first partial persist merges onto the real row instead of resetting unset columns. */
   initialRecord?: Record<string, unknown>;
   assistant?: WizardAssistant;
+  /**
+   * Abre no primeiro passo que ainda não deixa seguir (`canContinue` falso) em vez do primeiro —
+   * ex.: retomar um rascunho de onde parou. Avaliado uma vez, na abertura.
+   */
+  resumeAtFirstIncomplete?: boolean;
 }
 
 export interface UseWizardStateReturn<S> {
@@ -39,6 +44,11 @@ export interface UseWizardStateReturn<S> {
   goContinue: () => Promise<void>;
   /** `force` ignora o limite do passo mais avançado — só para desenvolvimento (pular direto a um passo). */
   jumpTo: (i: number, opts?: { force?: boolean }) => Promise<void>;
+  /**
+   * Vai ao passo `i` sem validar nem gravar (até o mais avançado já alcançado) — para o
+   * "voltar"/"avançar" do navegador, que só reabre um passo já visto.
+   */
+  goTo: (i: number) => void;
   finish: () => Promise<{ ok: boolean; href: string | null }>;
 }
 
@@ -66,8 +76,16 @@ function sameState(a: Record<string, unknown>, b: Record<string, unknown>): bool
 export function useWizardState<S extends Record<string, unknown>>(
   opts: UseWizardStateOptions<S>
 ): UseWizardStateReturn<S> {
-  const { config, mode, entities, initialState, initialResourceId, initialRecord, assistant } =
-    opts;
+  const {
+    config,
+    mode,
+    entities,
+    initialState,
+    initialResourceId,
+    initialRecord,
+    assistant,
+    resumeAtFirstIncomplete = false,
+  } = opts;
 
   const [state, setState] = useState<S>(initialState);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -75,6 +93,7 @@ export function useWizardState<S extends Record<string, unknown>>(
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [resourceId, setResourceId] = useState<string | null>(initialResourceId);
+  const [resumePending, setResumePending] = useState(resumeAtFirstIncomplete);
 
   const touchedRef = useRef<Set<keyof S>>(new Set());
   /** Estado ao entrar no passo atual — em `review`, passo sem mudança não regrava. */
@@ -155,6 +174,22 @@ export function useWizardState<S extends Record<string, unknown>>(
   );
 
   const steps = useMemo(() => resolveSteps(config, ctx), [config, ctx]);
+
+  // Retomar: na abertura, pula para o primeiro passo que ainda falta responder. Tudo respondido
+  // (só faltou o "Concluir"): abre no último passo.
+  const resumeTarget = useMemo(() => {
+    if (!resumePending || steps.length === 0) return -1;
+    const found = steps.findIndex((s) => !stepAllows(s, ctx));
+    return found < 0 ? steps.length - 1 : found;
+  }, [resumePending, steps, ctx]);
+  if (resumePending && steps.length > 0) {
+    setResumePending(false);
+    const firstIncomplete = resumeTarget;
+    if (firstIncomplete > 0 && firstIncomplete !== currentIndex) {
+      setCurrentIndex(firstIncomplete);
+      if (firstIncomplete > furthestIndex) setFurthestIndex(firstIncomplete);
+    }
+  }
 
   // Avanço pendente → o passo seguinte ao de onde saímos, achado pela chave na lista ATUAL.
   if (advanceFrom !== null) {
@@ -240,6 +275,15 @@ export function useWizardState<S extends Record<string, unknown>>(
     [clampedIndex, furthestIndex, steps.length, currentStep, ctx, runStepPersist]
   );
 
+  const goTo = useCallback(
+    (target: number) => {
+      if (submitting) return;
+      const bounded = Math.max(0, Math.min(target, furthestIndex, steps.length - 1));
+      setCurrentIndex(bounded);
+    },
+    [submitting, furthestIndex, steps.length]
+  );
+
   const finish = useCallback(async (): Promise<{ ok: boolean; href: string | null }> => {
     if (!stepAllows(currentStep, ctx)) return { ok: false, href: null };
     const ok = await runStepPersist(currentStep);
@@ -262,6 +306,7 @@ export function useWizardState<S extends Record<string, unknown>>(
     goBack,
     goContinue,
     jumpTo,
+    goTo,
     finish,
   };
 }

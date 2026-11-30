@@ -35,6 +35,21 @@ export type ServiceWizardJsonConfig = WizardJsonConfig & {
    * em edição, o grupo/categoria já gravados continuam visíveis. Sem a chave, tudo liberado.
    */
   creatable?: ServiceCreatableConfig;
+  /**
+   * Rascunho (precisa do valor `'draft'` no enum `service_status` do banco): o anúncio nasce como
+   * `draft` no passo que cria a linha, fica fora da fila de aprovação, aparece em "Meus serviços"
+   * para continuar, o "Cancelar" oferece descartar de verdade (RPC `discardRpc`) e o "Concluir"
+   * manda para análise (`pending`) com a tela "Enviado para análise". Sem a chave, como antes
+   * (nasce `pending`).
+   */
+  draft?: {
+    /** RPC (via `/api/postgrest/rpc`, `{ p_id }`) que apaga o rascunho do dono. */
+    discardRpc: string;
+    /** Para onde vai o "Ver meus anúncios" da tela de fim (padrão: `finishHrefByMode.create`). */
+    listHref?: string;
+    /** "Criar outro" da tela de fim. */
+    newHref?: string;
+  };
 };
 
 export type ServiceCreatableConfig = { groups?: string[]; categories?: string[] };

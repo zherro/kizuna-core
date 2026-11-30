@@ -273,13 +273,20 @@ describe('buildServiceWizardRegistry', () => {
     ).toThrow(/defaultValue/);
   });
 
-  it('price: perfil sem default exige escolher a forma de cobrança; core sempre tem uma', () => {
+  it('price: exige a forma de cobrança e um valor ou "A combinar" escolhido de propósito', () => {
     const custom = buildServiceWizardRegistry(SERVICE_WIZARD_STEPS, {
       ...base,
       stepProfiles: { price: { default: { options: [{ value: 'day' }, { value: 'hour' }] } } },
     });
     expect(custom.price.canContinue!(ctx({ priceUnit: '' }))).toBe(false);
-    expect(custom.price.canContinue!(ctx({ priceUnit: 'day' }))).toBe(true);
+    // forma escolhida, sem valor e sem "A combinar": ainda não respondeu (e2e 2026-11-29)
+    expect(custom.price.canContinue!(ctx({ priceUnit: 'day', startingPrice: 0 }))).toBe(false);
+    expect(custom.price.canContinue!(ctx({ priceUnit: 'day', startingPrice: 150 }))).toBe(true);
+    expect(
+      custom.price.canContinue!(ctx({ priceUnit: 'day', startingPrice: 0, priceToAgree: true }))
+    ).toBe(true);
+    // "sob orçamento" já é a resposta
+    expect(custom.price.canContinue!(ctx({ priceUnit: 'quote', startingPrice: 0 }))).toBe(true);
     // defaultValue/defaultByCategory ficam expostos no perfil resolvido
     const withDefault = resolvePriceProfile(
       { default: { options: [{ value: 'day' }], defaultValue: 'day' } },

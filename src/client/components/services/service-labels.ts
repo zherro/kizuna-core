@@ -3,6 +3,8 @@
 // i18n(track-e): services.enums.*  (pt-BR inline for now)
 
 export const SERVICE_STATUS_LABEL: Record<string, string> = {
+  // Só existe quando o app liga o rascunho (`wizards.servicos.draft` + valor no enum do banco).
+  draft: 'Rascunho',
   pending: 'Pendente',
   active: 'Ativo',
   paused: 'Pausado',

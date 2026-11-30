@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useAppPreferences } from '../../../providers/app-preferences-provider';
 import { Button } from '../../ui/button';
 import { CurrencyInput, formatBRL } from '../../ui/currency-input';
@@ -69,9 +69,11 @@ export function createStepPrice(profiles?: StepProfiles<PriceProfile>) {
     const table = resolvePriceTable(profile);
     const startingPrice = state.startingPrice ?? 0;
     const priceUnit = state.priceUnit ?? '';
-    // "A combinar": sem valor fixo — desabilita o campo (o valor gravado fica 0). Começa ligado
-    // quando ainda não há valor.
-    const [toAgree, setToAgree] = useState(() => (state.startingPrice ?? 0) === 0);
+    // "A combinar": sem valor fixo (o valor gravado fica 0). Começa DESLIGADO e sem valor — a
+    // pessoa digita o preço ou toca em "A combinar" de propósito (`priceCanContinue`). Antes ele
+    // começava ligado e o passo contava como respondido sem resposta nenhuma (e2e 2026-11-29).
+    const toAgree = state.priceToAgree === true;
+    const setToAgree = (next: boolean) => patch({ priceToAgree: next });
     const isQuote = priceUnit === 'quote';
     const { messages } = useAppPreferences();
     const t = messages.wizard;
@@ -88,15 +90,21 @@ export function createStepPrice(profiles?: StepProfiles<PriceProfile>) {
       (profile.defaultByCategory ? defaultPriceUnitForCategory(category?.slug) : '');
     const initial = profile.options.some((option) => option.value === wanted) ? wanted : '';
 
-    // 1) Criando e o usuário ainda não escolheu → aplica o default (ou deixa vazio).
-    // 2) Valor fora das opções do perfil (trocou de grupo/categoria) → volta ao default/vazio.
-    //    Em edição não mexe: um serviço antigo pode ter uma forma de cobrança fora do perfil.
+    // 1) Ainda sem forma de cobrança (cadastro novo ou rascunho que não chegou aqui) → aplica o
+    //    default (ou deixa vazio). Não depende do modo: o cadastro novo vira `edit` quando a linha
+    //    nasce (no passo categoria), antes de chegar aqui.
+    // 2) O usuário trocou para um valor fora das opções do perfil (trocou de grupo/categoria) →
+    //    volta ao default/vazio. Sem toque não mexe: um serviço antigo pode ter uma forma de
+    //    cobrança fora do perfil.
     useEffect(() => {
-      if (mode !== 'create') return;
+      if (mode === 'review') return;
       const known = profile.options.some((option) => option.value === priceUnit);
-      if (!touched.has('priceUnit') ? priceUnit !== initial : priceUnit && !known) {
-        patch({ priceUnit: initial });
-      }
+      const next = !priceUnit
+        ? initial
+        : touched.has('priceUnit') && !known
+          ? initial
+          : priceUnit;
+      if (next !== priceUnit) patch({ priceUnit: next });
     }, [mode, touched, priceUnit, initial, profile.options, patch]);
 
     return (
@@ -158,8 +166,7 @@ export function createStepPrice(profiles?: StepProfiles<PriceProfile>) {
                 className="h-12 shrink-0"
                 onClick={() => {
                   const next = !toAgree;
-                  setToAgree(next);
-                  if (next) patch({ startingPrice: 0 });
+                  patch(next ? { priceToAgree: true, startingPrice: 0 } : { priceToAgree: false });
                 }}
               >
                 {t.price.agree}
@@ -174,6 +181,12 @@ export function createStepPrice(profiles?: StepProfiles<PriceProfile>) {
               </StepHint>
             ) : null}
             {isQuote ? <StepHint tone="info">{t.price.quoteHint}</StepHint> : null}
+            {!isQuote && priceUnit && !toAgree && !(startingPrice > 0) ? (
+              <StepHint tone="info">
+                {(t.price as { needAmount?: string }).needAmount ??
+                  'Digite quanto você cobra ou toque em “A combinar”.'}
+              </StepHint>
+            ) : null}
           </div>
         ) : null}
 
@@ -191,6 +204,19 @@ export function createStepPrice(profiles?: StepProfiles<PriceProfile>) {
   };
 }
 
+/**
+ * O passo `price` deixa seguir? Forma de cobrança escolhida e, quando o perfil mostra o valor e a
+ * forma não é "sob orçamento", um valor > 0 OU "A combinar" marcado de propósito.
+ */
+export function priceCanContinue(
+  profile: PriceProfile,
+  state: Pick<ServiceWizardState, 'priceUnit' | 'startingPrice' | 'priceToAgree'>
+): boolean {
+  if (!state.priceUnit) return false;
+  if (profile.startingPrice === false || state.priceUnit === 'quote') return true;
+  return state.priceToAgree === true || Number(state.startingPrice ?? 0) > 0;
+}
+
 /** Passo `price` pronto pro registry, com os perfis dados (padrão: o do core). */
 export function createPriceStep(
   profiles?: StepProfiles<PriceProfile>
@@ -199,13 +225,17 @@ export function createPriceStep(
     key: 'price',
     label: 'Quanto você cobra',
     Component: createStepPrice(profiles),
-    // Com forma de cobrança padrão sempre há uma selecionada; num perfil sem default o usuário
-    // precisa escolher uma (nada vem selecionado).
-    canContinue: (ctx) => Boolean(ctx.state.priceUnit),
+    // Forma de cobrança escolhida (num perfil sem default nada vem selecionado) + valor ou "A
+    // combinar" explícito (ver `priceCanContinue`).
+    canContinue: (ctx) =>
+      priceCanContinue(resolvePriceProfile(profiles, ctx.entities, ctx.state), ctx.state),
     persist: async (ctx) => {
       const profile = resolvePriceProfile(profiles, ctx.entities, ctx.state);
       await ctx.persist({
-        startingPrice: profile.startingPrice === false ? 0 : ctx.state.startingPrice,
+        startingPrice:
+          profile.startingPrice === false || ctx.state.priceToAgree === true
+            ? 0
+            : ctx.state.startingPrice,
         ...(ctx.state.priceUnit ? { priceUnit: ctx.state.priceUnit } : {}),
       });
       // A tabela vive no jsonb `extras` (read-merge-write) — o resto de `extras` é preservado.

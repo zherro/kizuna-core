@@ -74,6 +74,11 @@ export type ServiceWizardState = {
   serviceLocation: string;
   startingPrice: number;
   priceUnit: string;
+  /**
+   * "A combinar" escolhido de propósito no passo `price`. Sem valor e sem "A combinar", o passo
+   * não deixa seguir (começa sem escolha). Não é coluna: o valor gravado fica 0.
+   */
+  priceToAgree?: boolean;
   /** Validade do anúncio (ISO UTC) ou null. Só editável quando o perfil `price` a habilita. */
   expiresAt: string | null;
   imageIds: string[];

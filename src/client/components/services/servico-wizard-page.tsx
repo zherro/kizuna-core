@@ -9,7 +9,9 @@ import { serviceLinksOf } from '../../../shared/service-tags';
 import {
   Wizard,
   createWizardFromJson,
+  type WizardCompletion,
   type WizardConversationAdapter,
+  type WizardStepContext,
 } from '../wizard';
 import { SERVICE_WIZARD_STEPS } from './wizard-steps';
 import { filterCreatable, unknownCreatableSlugs } from './wizard-steps/creatable';
@@ -69,7 +71,10 @@ const EMPTY_STATE: ServiceWizardState = {
   description: '',
   serviceLocation: '',
   startingPrice: 0,
-  priceUnit: 'quote',
+  // Vazio: o passo `price` aplica o padrão do perfil ao chegar lá. 'quote' aqui contava o passo
+  // como respondido ("sob orçamento") e o questionário pulava o preço (e2e 2026-11-29).
+  priceUnit: '',
+  priceToAgree: false,
   expiresAt: null,
   imageIds: [],
   decision: '',
@@ -81,6 +86,27 @@ const EMPTY_STATE: ServiceWizardState = {
 };
 
 const ACTIVE_ONLY = { active: true } as const;
+
+type SubmittedMessages = {
+  title?: string;
+  description?: string;
+  list?: string;
+  another?: string;
+};
+
+/** Chama a RPC de descarte do rascunho (`wizards.servicos.draft.discardRpc`) pelo proxy do app. */
+async function discardDraft(functionName: string, id: string): Promise<boolean> {
+  try {
+    const res = await fetch('/api/postgrest/rpc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ schema: 'public', functionName, params: { p_id: Number(id) } }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Data-integration layer for the services wizard: loads the taxonomy + (edit/review) the
@@ -208,8 +234,15 @@ export function ServicoWizardPage({
     }
   }, [creatable, allGroups, allCategories, groupsLoading, categoriesLoading]);
 
+  // Rascunho (`wizardConfig.draft`): cadastro novo nasce `draft`; retomar um rascunho abre no
+  // primeiro passo que falta; "Concluir" manda para análise e mostra a tela de fim.
+  const draftCfg = wizardConfig.draft;
+  const draftFlow = Boolean(draftCfg) && (mode === 'create' || record?.status === 'draft');
+  const createAsDraft = Boolean(draftCfg) && mode === 'create';
+
   const entities = useMemo(
     () => ({
+      createAsDraft,
       groups,
       categories,
       subcategories,
@@ -220,6 +253,7 @@ export function ServicoWizardPage({
       canLinkService,
     }),
     [
+      createAsDraft,
       canLinkService,
       groups,
       categories,
@@ -255,7 +289,16 @@ export function ServicoWizardPage({
       description: record.description ?? '',
       serviceLocation: record.serviceLocation ?? '',
       startingPrice: record.startingPrice ?? 0,
-      priceUnit: record.priceUnit ?? 'quote',
+      // Rascunho com o padrão do banco ('quote' + 0) ainda não respondeu o preço.
+      priceUnit:
+        record.status === 'draft' &&
+        (record.priceUnit ?? 'quote') === 'quote' &&
+        !(Number(record.startingPrice ?? 0) > 0)
+          ? ''
+          : (record.priceUnit ?? 'quote'),
+      // Anúncio já enviado com valor 0 foi "A combinar"; no rascunho, 0 pode ser "ainda não
+      // respondeu" — aí o passo pede a escolha de novo.
+      priceToAgree: record.status !== 'draft' && !(Number(record.startingPrice ?? 0) > 0),
       expiresAt: record.expiresAt ?? null,
       imageIds: Array.isArray(savedImages) ? savedImages.map(String) : [],
       priceTable: Array.isArray(record.extras?.priceTable)
@@ -280,6 +323,31 @@ export function ServicoWizardPage({
     groups.map((g) => ({ id: g.id, slug: (g as { slug?: unknown }).slug })),
   );
   const conversation = assistantEnabled && mode === 'create' ? naviConversation : undefined;
+
+  const submitted = (messages.wizard as { submitted?: SubmittedMessages }).submitted ?? {};
+  const listHref =
+    draftCfg?.listHref ?? wizardConfig.finishHrefByMode?.create ?? '/painel/meus-servicos';
+  const completion: WizardCompletion | null = draftFlow
+    ? {
+        title: submitted.title ?? 'Enviado para análise',
+        description:
+          submitted.description ??
+          'A equipe confere o anúncio e avisa você quando ele for publicado.',
+        primary: { label: submitted.list ?? 'Ver meus anúncios', href: listHref },
+        ...(draftCfg?.newHref
+          ? { secondary: { label: submitted.another ?? 'Criar outro anúncio', href: draftCfg.newHref } }
+          : {}),
+      }
+    : null;
+  const onComplete = draftFlow
+    ? async (ctx: WizardStepContext<ServiceWizardState>) => {
+        const r = await ctx.persist({ status: 'pending' });
+        return r.ok;
+      }
+    : undefined;
+  const discardRpc = draftCfg?.discardRpc;
+  const onDiscard =
+    draftFlow && discardRpc ? (id: string) => discardDraft(discardRpc, id) : undefined;
 
   const taxonomyLoading = groupsLoading || categoriesLoading || subcategoriesLoading;
 
@@ -310,6 +378,10 @@ export function ServicoWizardPage({
       initialRecord={record ?? undefined}
       initialState={initialState}
       conversation={conversation}
+      completion={completion}
+      onComplete={onComplete}
+      onDiscard={onDiscard}
+      resumeAtFirstIncomplete={mode === 'edit' && record?.status === 'draft'}
       {...layoutProps}
     />
   );

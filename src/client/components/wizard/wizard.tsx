@@ -9,6 +9,9 @@ import { WizardScrollShell } from './wizard-scroll-shell';
 import { WizardLayoutToggle } from './wizard-layout-toggle';
 import { WizardHeaderPortal } from './wizard-header-portal';
 import { useWizardConversation } from './use-wizard-conversation';
+import { useWizardHistory } from './use-wizard-history';
+import { WizardDone } from './wizard-done';
+import { WizardExitDialog } from './wizard-exit-dialog';
 import { NaviLayer } from './navi-layer';
 import { NaviPanel } from './navi-panel';
 import { type WizardLayout, readStoredLayout, writeStoredLayout } from './wizard-layout';
@@ -20,10 +23,13 @@ import { useMediaQuery } from '../../hooks/use-media-query';
 import { useAppPreferences } from '../../providers/app-preferences-provider';
 import type {
   WizardAssistant,
+  WizardCompletion,
   WizardConfig,
   WizardConversationAdapter,
   WizardEntities,
+  WizardExitDraftMessages,
   WizardMode,
+  WizardStepContext,
 } from './types';
 
 const DEFAULT_MODE_LABELS: Record<WizardMode, string> = {
@@ -131,6 +137,21 @@ export interface WizardProps<S extends Record<string, unknown> = Record<string, 
    * barra antiga (rótulo do modo + Cancelar) projetada no cabeçalho do painel.
    */
   header?: 'compact' | 'bar';
+  /**
+   * Roda depois do último passo gravar, antes da tela de fim/navegação (ex.: tirar o registro de
+   * rascunho e mandar para análise). `false` (ou erro) segura o wizard no último passo.
+   */
+  onComplete?: (ctx: WizardStepContext<S>) => Promise<boolean | void>;
+  /** Tela de fim em vez de navegar direto para `finishHref` (ver `WizardCompletion`). */
+  completion?: WizardCompletion | null;
+  /**
+   * Com a linha já criada, o "Cancelar" oferece "continuar depois" (fica o rascunho) ou "sair e
+   * descartar" — que chama isto com o id (deve apagar de verdade). `true` = descartou. Sem isto,
+   * sair de uma linha criada só sai.
+   */
+  onDiscard?: (resourceId: string) => Promise<boolean>;
+  /** Abre no primeiro passo que ainda falta responder (retomar rascunho). */
+  resumeAtFirstIncomplete?: boolean;
 }
 
 export function Wizard<S extends Record<string, unknown> = Record<string, unknown>>({
@@ -148,6 +169,10 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
   variant,
   lockLayout = false,
   editHref,
+  onComplete,
+  completion,
+  onDiscard,
+  resumeAtFirstIncomplete = false,
 }: WizardProps<S>) {
   const router = useRouter();
   const { messages } = useAppPreferences();
@@ -199,6 +224,7 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
     initialResourceId,
     initialRecord,
     assistant: resolvedAssistant,
+    resumeAtFirstIncomplete,
   });
 
   const {
@@ -212,9 +238,27 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
     goBack,
     goContinue,
     jumpTo,
+    goTo,
     finish,
     ctx,
   } = wz;
+
+  // Cada passo é uma entrada do histórico: o "voltar" do celular volta um passo, não sai do wizard.
+  // Depois de um "voltar" do navegador, o questionário não pode revelar o próximo passo sozinho
+  // (o passo reaberto já está válido e o auto-avanço desfazia o voltar): segura até a pessoa
+  // mexer em algo (o estado muda) ou tocar em "Continuar".
+  const [popHeldState, setPopHeldState] = useState<S | null>(null);
+  const history = useWizardHistory({
+    key: `wz:${config.resource}`,
+    index: currentIndex,
+    onPop: (i) => {
+      setPopHeldState(ctx.state);
+      goTo(i);
+    },
+    url: wz.resourceId && editHref ? editHref(wz.resourceId) : null,
+  });
+  const back = () => history.back(goBack);
+  const [done, setDone] = useState(false);
 
   // Rótulos do stepper: `labelFor(ctx)` do passo (ex.: por grupo) → `messages.wizard.stepLabels`
   // (i18n) → o do registry.
@@ -297,8 +341,18 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
   const modeLabel = modeLabels?.[mode] ?? DEFAULT_MODE_LABELS[mode];
 
   const leave = onExit ?? (() => router.push(config.finishHrefByMode?.[mode] ?? '/painel'));
-  // Sair de um cadastro novo descarta o rascunho — confirma. Em edit/review a linha já existe.
+  const exitDraftMessages = (messages.wizard as { exitDraft?: WizardExitDraftMessages }).exitDraft;
+  const [exitOpen, setExitOpen] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+  // Sair: com a linha criada e `onDiscard`, escolhe entre continuar depois e descartar de
+  // verdade. Cadastro novo sem linha: só o que foi digitado se perde — confirma. Resto: sai.
   const exit = () => {
+    if (wz.resourceId && onDiscard) {
+      setDiscardError(null);
+      setExitOpen(true);
+      return;
+    }
     if (mode === 'create') {
       const ok =
         typeof window === 'undefined' ||
@@ -307,12 +361,39 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
     }
     leave();
   };
+  const discard = () => {
+    const id = wz.resourceId;
+    if (!id || !onDiscard) return;
+    setDiscarding(true);
+    setDiscardError(null);
+    void onDiscard(id)
+      .then((ok) => {
+        if (ok) {
+          setExitOpen(false);
+          leave();
+          return;
+        }
+        setDiscardError(exitDraftMessages?.discardError ?? 'Não deu para descartar agora. Tente de novo.');
+      })
+      .catch(() =>
+        setDiscardError(exitDraftMessages?.discardError ?? 'Não deu para descartar agora. Tente de novo.')
+      )
+      .finally(() => setDiscarding(false));
+  };
 
   // Sem destino para o modo (ex.: `edit`, ou `create` que virou `edit` ao criar a linha), sai
   // pelo mesmo caminho do Cancelar — senão o Concluir salva e fica parado.
   const handleFinish = () => {
-    void finish().then(({ ok, href }) => {
+    void finish().then(async ({ ok, href }) => {
       if (!ok) return;
+      if (onComplete) {
+        const completed = await onComplete(ctx).catch(() => false);
+        if (completed === false) return;
+      }
+      if (completion) {
+        setDone(true);
+        return;
+      }
       if (href) router.push(href);
       else leave();
     });
@@ -394,7 +475,8 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
         isLastStep={isLastStep}
         onAdvance={() => void goContinue()}
         onFinish={handleFinish}
-        autoReveal={!naviShown || conv.minimized}
+        continueLabel={continueLabel}
+        autoReveal={(!naviShown || conv.minimized) && popHeldState !== ctx.state}
         ground={conv.active ? 'navi' : 'default'}
         naviSlot={naviSlot}
         renderStep={(step) => <step.Component {...stepCtx} />}
@@ -417,7 +499,7 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
         finishBlocked={!canContinue}
         submitting={submitting}
         error={error}
-        onBack={goBack}
+        onBack={back}
         onCancel={onCancel}
         onContinue={() => void goContinue()}
         onFinish={handleFinish}
@@ -428,11 +510,27 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
       </WizardShell>
     );
 
+  if (done && completion) {
+    return <WizardDone {...completion} />;
+  }
+
   return (
     <>
       {chrome}
       {shell}
       {naviShown ? <NaviPanel conv={conv} /> : null}
+      <WizardExitDialog
+        open={exitOpen}
+        busy={discarding}
+        error={discardError}
+        messages={exitDraftMessages}
+        onKeep={() => {
+          setExitOpen(false);
+          leave();
+        }}
+        onDiscard={discard}
+        onStay={() => setExitOpen(false)}
+      />
     </>
   );
 }

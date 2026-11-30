@@ -76,6 +76,28 @@ export interface WizardStep<S = Record<string, unknown>> {
   reviewDecision?: boolean;
 }
 
+/**
+ * Tela de fim do wizard (no lugar de navegar direto para `finishHref`): diz o que acontece agora
+ * (ex.: "Enviado para análise — avisamos quando for publicado") e para onde ir. Dado puro.
+ */
+export interface WizardCompletion {
+  title: string;
+  description?: string;
+  primary: { label: string; href: string };
+  secondary?: { label: string; href: string };
+}
+
+/** Textos do "Sair" quando já existe um rascunho salvo (ver `WizardProps.onDiscard`). */
+export interface WizardExitDraftMessages {
+  title?: string;
+  description?: string;
+  keep?: string;
+  discard?: string;
+  stay?: string;
+  discarding?: string;
+  discardError?: string;
+}
+
 export type WizardStepInput<S = Record<string, unknown>> =
   | string
   | WizardStep<S>

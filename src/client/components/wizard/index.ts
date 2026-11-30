@@ -1,6 +1,9 @@
 export { Wizard } from './wizard';
 export { defineWizard } from './define-wizard';
 export { useWizardState } from './use-wizard-state';
+export { useWizardHistory, type UseWizardHistoryOptions } from './use-wizard-history';
+export { WizardDone } from './wizard-done';
+export { WizardExitDialog } from './wizard-exit-dialog';
 export { resolveSteps } from './resolve-steps';
 export {
   createWizardFromJson,

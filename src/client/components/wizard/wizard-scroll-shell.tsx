@@ -31,6 +31,8 @@ export interface WizardScrollShellProps<S extends Record<string, unknown>> {
   onFinish: () => void;
   /** Quando presente, o Cancelar aparece no rodapé (cabeçalho compacto). */
   onCancel?: () => void;
+  /** Texto do botão de avançar antes do último passo (padrão "Continuar"). */
+  continueLabel?: string;
   finishBlocked?: boolean;
   /**
    * When false, the automatic reveal-on-valid is suppressed — the conversational Naví drives the
@@ -63,6 +65,7 @@ export function WizardScrollShell<S extends Record<string, unknown>>({
   onAdvance,
   onFinish,
   onCancel,
+  continueLabel = 'Continuar',
   finishBlocked,
   autoReveal = true,
   ground = 'default',
@@ -116,6 +119,8 @@ export function WizardScrollShell<S extends Record<string, unknown>>({
     if (submitting || advancingRef.current) return;
     if (isLastStep || !canContinue) return;
     const t = setTimeout(() => {
+      // O "Continuar" do rodapé pode ter avançado nesse meio tempo.
+      if (advancingRef.current) return;
       advancingRef.current = true;
       onAdvance();
     }, 600);
@@ -251,22 +256,30 @@ export function WizardScrollShell<S extends Record<string, unknown>>({
               {canContinue ? 'Pronto pra avançar' : 'Continue respondendo'}
             </span>
           ) : null}
-          {/* Sem auto-reveal (a Naví dirige), cada passo precisa do seu "Avançar" — habilitado
-              quando o passo valida. Com auto-reveal, o próprio revelar progride. */}
-          {!isLastStep && !autoReveal ? (
-            <Button onClick={onAdvance} disabled={submitting || !canContinue}>
+          {/* Antes do último passo o botão é sempre "Continuar" (habilitado quando o passo valida) —
+              mesmo com o revelar automático; "Concluir" só no último. Mostrar "Concluir" desde o
+              passo 2 (desabilitado) fazia parecer que faltava pouco ou que estava travado. */}
+          {!isLastStep ? (
+            <Button
+              onClick={() => {
+                advancingRef.current = true;
+                onAdvance();
+              }}
+              disabled={submitting || !canContinue}
+              data-wz-continue
+            >
               {submitting ? (
                 'Salvando...'
               ) : (
                 <>
-                  Avançar <ChevronRight className="ml-1 h-4 w-4" />
+                  {continueLabel} <ChevronRight className="ml-1 h-4 w-4" />
                 </>
               )}
             </Button>
           ) : (
             <Button
               onClick={onFinish}
-              disabled={submitting || !isLastStep || !canContinue || Boolean(finishBlocked)}
+              disabled={submitting || !canContinue || Boolean(finishBlocked)}
             >
               {submitting ? (
                 'Salvando...'

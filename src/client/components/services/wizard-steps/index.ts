@@ -38,9 +38,13 @@ async function saveTitleAndCategory(ctx: WizardStepContext<ServiceWizardState>):
   if (!(title ?? '').trim()) return;
   if (ctx.mode === 'create' && !categoryId) return;
 
+  // Rascunho (`entities.createAsDraft`, ligado por `wizards.servicos.draft`): a linha nasce
+  // `draft` e só vai para análise no "Concluir". Depois de criada, o status vem no baseline.
+  const asDraft = ctx.resourceId == null && ctx.entities.createAsDraft === true;
   const r = await ctx.persist({
     title,
     ...(categoryId ? { categoryGroupId: groupId, categoryId } : {}),
+    ...(asDraft ? { status: 'draft' } : {}),
   });
   if (!r.ok || !r.item) throw new Error('Não foi possível salvar o anúncio.');
   if (!categoryId) return;
