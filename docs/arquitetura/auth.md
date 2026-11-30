@@ -254,3 +254,17 @@ Cole o resultado em `POSTGREST_SERVICE_TOKEN` no `.env`. **Só servidor** — nu
   `permResource` configured in nav is implicitly visible to any authenticated user (fail-open by
   design) — never rely on a hidden nav item as real protection. Real enforcement is always RLS +
   `fun_auth_has_perm`.
+
+## Ver como usuário (impersonação só leitura)
+
+Root pode abrir o painel como outra conta, só para leitura, por 30 minutos (sem renovação). O
+`session` do alvo leva `impersonado_por`, `impersonado_por_nome` e `impersonacao_log_id`; o JWT
+do root fica guardado em `session_root` (httpOnly, lax, `secure` em produção). O proxy bloqueia
+escrita (tudo fora de GET/HEAD/OPTIONS) com "Modo só leitura: você está vendo como <nome>. Nada
+foi salvo.", exceto `POST /api/admin/ver-como/sair` e `POST /api/auth/logout`. Proibido: alvo
+root, inativo, o próprio root ou iniciar de dentro de outra visão. Handlers
+`createVerComoInicioHandler` / `createVerComoSairHandler` (`@kizuna/core/server`), faixa
+`VerComoFaixa` (`client/components/ver-como-faixa`). Migração `0123_ver_como_usuario.sql`: tabela
+`auth.impersonacao_log` e RPCs `auth.fn_auth__ver_como_inicio(root, alvo, ip, ua)`,
+`auth.fn_auth__ver_como_fim(log_id, motivo)` (só `service_role`); `fn_auth__session_status`
+passou a aceitar `p_touch` (leitura sem atualizar último acesso).
