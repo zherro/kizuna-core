@@ -3,7 +3,7 @@
 -- Aplicar em base LIMPA:  psql "$DB_URL" -v ON_ERROR_STOP=1 -f bundle/core-schema.sql
 -- (nem todo .sql de origem é idempotente — re-rodar numa base já provisionada dá erro;
 --  pra atualização incremental use `node kizuna-core/cli db migrate`)
--- Arquivos: 31
+-- Arquivos: 37
 
 
 -- ===================================================================
@@ -3142,3 +3142,1102 @@ CREATE INDEX IF NOT EXISTS users_deleted_login_idx
   WHERE deleted_at IS NOT NULL;
 
 NOTIFY pgrst, 'reload schema';
+
+
+-- ===================================================================
+-- 0118_consolidate_role_permissions.sql
+-- ===================================================================
+
+-- 0118_consolidate_role_permissions.sql
+-- Tela "Papéis e permissões" (/painel/root/papeis) como fonte única da verdade por perfil.
+--
+-- 1) Consolida auth.role_permissions (formato legado, jsonb por papel) em auth.role_grants. As duas
+--    eram lidas pelo login (get_auth__effective_permissions) e somadas, mas a tela só mostra/edita
+--    role_grants: o que vinha do legado aparecia desmarcado e não dava para tirar. Copia todo
+--    `true` para role_grants e esvazia role_permissions — o acesso efetivo de ninguém muda
+--    (um `false` legado só "negava" o que nenhuma outra fonte concedia; ausente dá o mesmo resultado).
+--    Fica de fora, de propósito, o que não é "por perfil": tenant_role_permissions (por tenant),
+--    group_permissions (por grupo) e user_tenant_permissions (por usuário).
+--
+-- 2) auth.fn_rbac__role_overview(): quantos usuários cada papel tem, por tipo de tenant, e quantos
+--    são root — para a tela mostrar a quem cada coluna se aplica de verdade. Só root.
+
+INSERT INTO auth.permissions (resource, action, name)
+SELECT DISTINCT rp.resource, kv.key, rp.resource || ' - ' || kv.key
+FROM auth.role_permissions rp
+CROSS JOIN LATERAL jsonb_each(rp.permissions) AS kv(key, value)
+WHERE kv.value IN ('true'::jsonb, '"true"'::jsonb)
+ON CONFLICT (resource, action) DO NOTHING;
+
+INSERT INTO auth.role_grants (role_id, permission_id)
+SELECT DISTINCT rp.role_id, p.id
+FROM auth.role_permissions rp
+CROSS JOIN LATERAL jsonb_each(rp.permissions) AS kv(key, value)
+JOIN auth.permissions p ON p.resource = rp.resource AND p.action = kv.key
+WHERE kv.value IN ('true'::jsonb, '"true"'::jsonb)
+ON CONFLICT DO NOTHING;
+
+DELETE FROM auth.role_permissions;
+
+CREATE OR REPLACE FUNCTION auth.fn_rbac__role_overview()
+RETURNS TABLE (
+  role_id     bigint,
+  tenant_type text,
+  users       bigint
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+BEGIN
+  IF NOT COALESCE((current_setting('request.jwt.claims', true)::jsonb ->> 'is_root')::boolean, false) THEN
+    RAISE EXCEPTION 'not authorized';
+  END IF;
+
+  RETURN QUERY
+  SELECT ur.role_id::bigint, COALESCE(t.type, '?')::text, count(DISTINCT ur.user_id)::bigint
+  FROM auth.user_roles ur
+  LEFT JOIN auth.tenants t ON t.uid = ur.tenant_id
+  GROUP BY ur.role_id, t.type
+
+  UNION ALL
+
+  -- role_id NULL = linha dos root (is_root ignora papéis: tem acesso total).
+  SELECT NULL::bigint, 'ROOT'::text, count(*)::bigint
+  FROM auth.users u
+  WHERE u.is_root = true;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_rbac__role_overview() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION auth.fn_rbac__role_overview() TO auth_user;
+
+NOTIFY pgrst, 'reload schema';
+
+
+-- ===================================================================
+-- 0119_password_reset_revokes_sessions.sql
+-- ===================================================================
+
+-- sql/0119_password_reset_revokes_sessions.sql
+-- Redefinir a senha agora revoga as sessões abertas (`auth.users.sessions_revoked_at`, criada no
+-- 0113 e checada pelo proxy em account/session-revocation.ts). Antes, quem tinha invadido a conta
+-- continuava logado até o JWT expirar (7 dias). Só redefine a função; GRANTs do 0112 continuam.
+
+CREATE OR REPLACE FUNCTION auth.fun_auth__password_reset_confirm(
+  p_token_hash text,
+  p_password text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  v_token_id bigint;
+  v_uid uuid;
+BEGIN
+  PERFORM auth.fun_auth__password_reset_assert_purpose();
+
+  IF p_password IS NULL OR length(p_password) < 6 THEN
+    RAISE EXCEPTION 'password_too_short' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT t.id, t.user_uid
+    INTO v_token_id, v_uid
+  FROM auth.password_reset_tokens t
+  JOIN auth.users u ON u.uid = t.user_uid
+  WHERE t.token_hash = p_token_hash
+    AND t.used_at IS NULL
+    AND t.expires_at > now()
+    AND COALESCE(u.is_active, false)
+    AND u.deleted_at IS NULL
+  FOR UPDATE OF t;
+
+  IF v_token_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  UPDATE auth.users
+     SET password = auth.crypt(p_password, auth.gen_salt('bf', 10)),
+         -- Derruba as sessões já emitidas (JWT de 7 dias): quem invadiu a conta sai junto.
+         -- Truncado ao segundo porque o `iat` do JWT é em segundos — um login logo depois
+         -- do reset, no mesmo segundo, não pode cair na revogação.
+         sessions_revoked_at = date_trunc('second', now())
+   WHERE uid = v_uid;
+
+  -- Queima este token e qualquer outro pendente do mesmo usuário.
+  UPDATE auth.password_reset_tokens
+     SET used_at = now()
+   WHERE user_uid = v_uid
+     AND used_at IS NULL;
+
+  RETURN true;
+END;
+$$;
+
+NOTIFY pgrst, 'reload schema';
+
+
+-- ===================================================================
+-- 0120_login_requires_purpose.sql
+-- ===================================================================
+
+-- sql/0120_login_requires_purpose.sql
+-- `fun_auth__login_with_perms` tinha EXECUTE para anon: com o PostgREST alcançável, qualquer um
+-- testava senhas direto nele, sem o captcha, o rate-limit e o lockout das rotas /api/auth/*.
+-- Agora exige o claim `purpose = 'login'` (mesmo padrão de external_login, OTP e reset de senha);
+-- auth-handlers.ts assina esse JWT com `purposeAuthHeader('login')`. Corpo igual ao do 0106.
+
+CREATE OR REPLACE FUNCTION auth.fun_auth__login_with_perms(
+  p_login text,
+  p_password text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  v_user uuid;
+  v_tenant uuid;
+  v_tenant_type text;
+  v_is_root boolean;
+  v_perms jsonb;
+  v_claims text;
+BEGIN
+  -- Só o servidor Next chama (JWT com `purpose: login`, assinado com o segredo do app). Direto no
+  -- PostgREST, sem esse claim, é recusado: senão dava para testar senhas pulando captcha e lockout.
+  IF COALESCE(
+       NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'purpose',
+       ''
+     ) <> 'login' THEN
+    RAISE EXCEPTION 'login_forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT user_uid, tenant_uid, tenant_type
+    INTO v_user, v_tenant, v_tenant_type
+  FROM auth.fun_auth__login_verify(p_login, p_password)
+  LIMIT 1;
+
+  IF v_user IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT is_root INTO v_is_root FROM auth.users WHERE uid = v_user;
+
+  v_claims :=
+    jsonb_build_object(
+      'user_id', v_user::text,
+      'tenant_id', v_tenant::text,
+      'tenant_type', v_tenant_type,
+      'is_root', COALESCE(v_is_root, false)
+    )::text;
+
+  PERFORM set_config('request.jwt.claims', v_claims, true);
+
+  SELECT auth.get_auth__effective_permissions()
+    INTO v_perms;
+
+  RETURN jsonb_build_object(
+    'user_uid', v_user::text,
+    'tenant_uid', v_tenant::text,
+    'tenant_type', v_tenant_type,
+    'is_root', COALESCE(v_is_root, false),
+    'perms', COALESCE(v_perms, '{}'::jsonb)
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fun_auth__login_with_perms(text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION auth.fun_auth__login_with_perms(text, text) TO anon, auth_user;
+
+NOTIFY pgrst, 'reload schema';
+
+
+-- ===================================================================
+-- 0121_otp_signup_e_criar_senha.sql
+-- ===================================================================
+
+-- sql/0121_otp_signup_e_criar_senha.sql
+-- Duas peças pequenas para contas que não nascem de e-mail + senha:
+--
+-- 1. Código no celular com o propósito `signup`: prova que a pessoa tem aquele celular ANTES de
+--    criar uma conta que NÃO entra pelo celular (ex.: conta de empresa com login = CNPJ). Diferente
+--    de `login` (acha/cria a conta pelo telefone) e de `verify_phone` (liga o telefone à conta
+--    logada, e o telefone é único em auth.users): aqui só consome o desafio e devolve ok. Quem
+--    chama (o servidor do projeto) cria a conta na mesma requisição.
+-- 2. Criar/trocar senha da conta logada (`fun_auth__set_password`) + saber se ela tem senha
+--    (`fun_auth__has_password`). Conta criada pelo celular, Google ou pelo cadastro de empresa
+--    nasce sem senha; antes só havia "redefinir senha" por e-mail.
+--
+-- Aditivo + idempotente.
+
+-- 1. Propósito `signup` -------------------------------------------------------------------------
+
+ALTER TABLE auth.otp_challenges DROP CONSTRAINT IF EXISTS otp_challenges_purpose_check;
+ALTER TABLE auth.otp_challenges
+  ADD CONSTRAINT otp_challenges_purpose_check
+  CHECK (purpose IN ('login', 'verify_phone', 'signup'));
+
+/*
+ * Igual ao 0114, mais o ramo `signup`:
+ *   signup → { ok: true, phone } — nenhuma conta é criada nem alterada.
+ */
+CREATE OR REPLACE FUNCTION auth.fun_auth__otp_verify(
+  p_phone text,
+  p_purpose text,
+  p_code_hash text,
+  p_user_uid uuid DEFAULT NULL,
+  p_max_attempts integer DEFAULT 5
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  c auth.otp_challenges%ROWTYPE;
+  v_user uuid;
+  v_active boolean;
+  v_created boolean := false;
+BEGIN
+  PERFORM auth.fun_auth__otp_assert_purpose();
+
+  SELECT * INTO c
+  FROM auth.otp_challenges
+  WHERE phone = p_phone
+    AND purpose = p_purpose
+    AND consumed_at IS NULL
+  ORDER BY created_at DESC
+  LIMIT 1
+  FOR UPDATE;
+
+  IF c.id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid');
+  END IF;
+
+  IF c.expires_at <= now() THEN
+    UPDATE auth.otp_challenges SET consumed_at = now() WHERE id = c.id;
+    RETURN jsonb_build_object('ok', false, 'reason', 'expired');
+  END IF;
+
+  IF p_purpose = 'verify_phone' AND c.user_uid IS DISTINCT FROM p_user_uid THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid');
+  END IF;
+
+  IF c.code_hash IS DISTINCT FROM p_code_hash THEN
+    UPDATE auth.otp_challenges
+       SET attempts = attempts + 1,
+           consumed_at = CASE WHEN attempts + 1 >= GREATEST(1, p_max_attempts) THEN now() END
+     WHERE id = c.id;
+    IF c.attempts + 1 >= GREATEST(1, p_max_attempts) THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'too_many_attempts');
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid');
+  END IF;
+
+  UPDATE auth.otp_challenges SET consumed_at = now() WHERE id = c.id;
+
+  IF p_purpose = 'signup' THEN
+    RETURN jsonb_build_object('ok', true, 'phone', p_phone);
+  END IF;
+
+  IF p_purpose = 'verify_phone' THEN
+    IF EXISTS (SELECT 1 FROM auth.users WHERE phone = p_phone AND uid <> c.user_uid) THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'phone_in_use');
+    END IF;
+    UPDATE auth.users
+       SET phone = p_phone, phone_verified_at = now()
+     WHERE uid = c.user_uid;
+    RETURN jsonb_build_object('ok', true, 'user_uid', c.user_uid::text);
+  END IF;
+
+  -- login: conta pelo telefone; senão conta nova sem email/senha (login = telefone).
+  SELECT u.uid INTO v_user
+  FROM auth.users u
+  WHERE u.phone = p_phone AND u.deleted_at IS NULL
+  LIMIT 1;
+
+  IF v_user IS NULL THEN
+    v_user := auth.fun_auth__create_passwordless_user(p_phone, false);
+    v_created := true;
+  END IF;
+
+  UPDATE auth.users
+     SET phone = p_phone, phone_verified_at = COALESCE(phone_verified_at, now())
+   WHERE uid = v_user;
+
+  SELECT u.is_active INTO v_active FROM auth.users u WHERE u.uid = v_user;
+  IF NOT COALESCE(v_active, false) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'blocked');
+  END IF;
+
+  RETURN jsonb_build_object('ok', true, 'created', v_created)
+    || auth.fun_auth__build_login_result(v_user);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fun_auth__otp_verify(text, text, text, uuid, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION auth.fun_auth__otp_verify(text, text, text, uuid, integer) TO anon;
+
+-- 2. Criar/trocar senha da conta logada ----------------------------------------------------------
+
+/*
+ * A conta logada (JWT de sessão) tem senha?
+ */
+CREATE OR REPLACE FUNCTION auth.fun_auth__has_password()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+  SELECT COALESCE(
+    (SELECT u.password IS NOT NULL
+       FROM auth.users u
+      WHERE u.uid = auth.fun_auth_user_id() AND u.deleted_at IS NULL),
+    false
+  );
+$$;
+
+/*
+ * Cria a senha (conta sem senha) ou troca (exige a senha atual). Tamanho mínimo é regra do
+ * servidor (handler); aqui só um piso de segurança. Retorno: { ok, reason? }, sem lançar por
+ * senha atual errada (o handler conta a falha no lockout).
+ *   reason: 'no_session' | 'too_short' | 'current_required' | 'current_invalid'
+ */
+CREATE OR REPLACE FUNCTION auth.fun_auth__set_password(
+  p_new text,
+  p_current text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  v_uid uuid := auth.fun_auth_user_id();
+  v_hash text;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'no_session');
+  END IF;
+  IF p_new IS NULL OR length(p_new) < 6 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'too_short');
+  END IF;
+
+  SELECT u.password INTO v_hash
+  FROM auth.users u
+  WHERE u.uid = v_uid AND u.deleted_at IS NULL
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'no_session');
+  END IF;
+
+  IF v_hash IS NOT NULL THEN
+    IF p_current IS NULL OR p_current = '' THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'current_required');
+    END IF;
+    IF auth.crypt(p_current, v_hash) IS DISTINCT FROM v_hash THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'current_invalid');
+    END IF;
+  END IF;
+
+  UPDATE auth.users
+     SET password = auth.crypt(p_new, auth.gen_salt('bf', 10))
+   WHERE uid = v_uid;
+
+  RETURN jsonb_build_object('ok', true, 'created', v_hash IS NULL);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fun_auth__has_password() FROM PUBLIC;
+REVOKE ALL ON FUNCTION auth.fun_auth__set_password(text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION auth.fun_auth__has_password() TO auth_user;
+GRANT EXECUTE ON FUNCTION auth.fun_auth__set_password(text, text) TO auth_user;
+
+NOTIFY pgrst, 'reload schema';
+
+
+-- ===================================================================
+-- 0122_account_type_permissions_and_session_refresh.sql
+-- ===================================================================
+
+-- 0122_account_type_permissions_and_session_refresh.sql
+-- Dois problemas da administração (teste ponta a ponta de um app consumidor, 2026-11-29):
+--
+-- 1) "Módulos por tipo de conta". Todo cadastro é ADMIN do próprio tenant, então tirar uma
+--    permissão do papel tira de todo mundo ao mesmo tempo (cliente, prestador, empresa…). Agora há
+--    uma matriz `auth.account_type_permissions` (tipo de conta × permissão → allowed). Uma linha
+--    com `allowed = false` TIRA a permissão de todas as contas daquele tipo, por cima dos papéis e
+--    dos overrides "allow" por usuário (como o deny por usuário: é subtraída por último). A matriz
+--    só restringe: `allowed = true` (ou sem linha) deixa valer o que os papéis já dão — nunca
+--    concede nada sozinha.
+--    O tipo de conta vem de `auth.fn_auth__account_type(user, tenant)`: por padrão é o tipo do
+--    tenant (USER, ADMIN, …) e ROOT para `is_root`. O projeto que separa tipos dentro do mesmo tenant
+--    (ex.: cliente × prestador, os dois em tenant USER) cria `public.fn_app__account_type(uuid, uuid)
+--    RETURNS text`; se ela existir e devolver algo, vale ela.
+--
+-- 2) Permissão e bloqueio "na hora". A sessão é um JWT de 7 dias com as permissões dentro: tirar
+--    uma permissão só valia no próximo login. Agora toda mudança em role_grants / matriz por tipo
+--    (global) e em user_roles / user_tenant_permissions (por usuário) grava um carimbo de tempo, e o
+--    proxy do core (`createKizunaProxy`) relê as permissões da sessão quando o carimbo é mais novo
+--    que ela (`auth.fn_auth__session_refresh`, só `service_role`). A mesma consulta
+--    (`auth.fn_auth__session_status`) traz `is_active` / `sessions_revoked_at` e registra o último
+--    acesso (`auth.users.last_seen_at`, no máximo uma gravação a cada 10 min por usuário).
+--
+-- Idempotente (IF NOT EXISTS / CREATE OR REPLACE / DROP TRIGGER IF EXISTS).
+
+-- ---------------------------------------------------------------------------------------------
+-- 1. Matriz tipo de conta × permissão
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS auth.account_type_permissions (
+  account_type  text        NOT NULL CHECK (account_type = upper(account_type) AND account_type <> ''),
+  permission_id bigint      NOT NULL REFERENCES auth.permissions(id) ON DELETE CASCADE,
+  allowed       boolean     NOT NULL DEFAULT false,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  updated_by    uuid        REFERENCES auth.users(uid) ON DELETE SET NULL,
+  PRIMARY KEY (account_type, permission_id)
+);
+
+COMMENT ON TABLE auth.account_type_permissions IS
+  'Módulos por tipo de conta: allowed=false tira a permissão de todas as contas do tipo (aplicado por último em get_auth__effective_permissions). Escrita só por auth.fn_rbac__set_account_type_permissions (root).';
+
+ALTER TABLE auth.account_type_permissions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS account_type_permissions_select_root ON auth.account_type_permissions;
+CREATE POLICY account_type_permissions_select_root ON auth.account_type_permissions
+  FOR SELECT TO auth_user
+  USING (COALESCE((NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'is_root')::boolean, false));
+
+REVOKE ALL ON auth.account_type_permissions FROM PUBLIC, anon;
+GRANT SELECT ON auth.account_type_permissions TO auth_user;
+
+-- Tipo de conta de um usuário num tenant. ROOT para is_root; depois o hook do projeto; senão o
+-- tipo do tenant.
+CREATE OR REPLACE FUNCTION auth.fn_auth__account_type(p_user uuid, p_tenant uuid)
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  v_type text;
+BEGIN
+  IF p_user IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF EXISTS (SELECT 1 FROM auth.users u WHERE u.uid = p_user AND u.is_root) THEN
+    RETURN 'ROOT';
+  END IF;
+  IF to_regprocedure('public.fn_app__account_type(uuid,uuid)') IS NOT NULL THEN
+    EXECUTE 'SELECT public.fn_app__account_type($1, $2)' INTO v_type USING p_user, p_tenant;
+    IF NULLIF(btrim(coalesce(v_type, '')), '') IS NOT NULL THEN
+      RETURN upper(btrim(v_type));
+    END IF;
+  END IF;
+  SELECT upper(t.type) INTO v_type FROM auth.tenants t WHERE t.uid = p_tenant;
+  RETURN COALESCE(v_type, 'USER');
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_auth__account_type(uuid, uuid) FROM PUBLIC, anon, auth_user;
+
+-- O que a matriz tira deste usuário/tenant (lida dentro de get_auth__effective_permissions, que
+-- roda como quem chama — por isso SECURITY DEFINER aqui).
+CREATE OR REPLACE FUNCTION auth.fn_auth__account_type_denies(p_user uuid, p_tenant uuid)
+RETURNS TABLE (resource text, action text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+  SELECT p.resource::text, p.action::text
+  FROM auth.account_type_permissions atp
+  JOIN auth.permissions p ON p.id = atp.permission_id
+  WHERE atp.allowed = false
+    -- Só de quem está na sessão (o login e o refresh gravam os claims antes): ninguém consulta o
+    -- tipo de conta de outra pessoa por aqui.
+    AND p_user = auth.fun_auth_user_id()
+    AND atp.account_type = auth.fn_auth__account_type(p_user, p_tenant);
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_auth__account_type_denies(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION auth.fn_auth__account_type_denies(uuid, uuid) TO anon, auth_user;
+
+-- Mesmo corpo do 0106 + a matriz por tipo de conta somada aos denies por usuário.
+CREATE OR REPLACE FUNCTION auth.get_auth__effective_permissions()
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SET search_path = auth, public
+AS $function$
+WITH ctx AS (
+    SELECT
+        auth.fun_auth_user_id()          AS uid,
+        auth.fun_auth_current_tenant_id() AS tid
+),
+is_admin AS (
+    SELECT EXISTS (
+        SELECT 1
+        FROM auth.user_roles ur, ctx
+        WHERE ur.user_id = ctx.uid
+          AND ur.tenant_id = ctx.tid
+          AND ur.role_id = 2
+    ) AS admin
+),
+role_id AS (
+    SELECT ur.role_id
+    FROM auth.user_roles ur, ctx
+    WHERE ur.user_id = ctx.uid
+      AND ur.tenant_id = ctx.tid
+),
+src AS (
+    SELECT rp_t.resource, rp_t.permissions
+    FROM auth.tenant_role_permissions rp_t, ctx, is_admin, role_id
+    WHERE is_admin.admin = true
+      AND rp_t.tenant_id = ctx.tid
+      AND rp_t.role_id =  role_id.role_id
+
+    UNION ALL
+
+    SELECT rp_g.resource, rp_g.permissions
+    FROM auth.role_permissions rp_g, role_id
+    WHERE rp_g.role_id = role_id.role_id
+
+    UNION ALL
+
+    SELECT gp.resource, gp.permissions
+    FROM auth.user_groups ug
+    JOIN auth.group_permissions gp
+      ON gp.tenant_id = ug.tenant_id
+     AND gp.group_id  = ug.group_id,
+         ctx
+    WHERE ug.user_id  = ctx.uid
+      AND ug.tenant_id = ctx.tid
+
+    UNION ALL
+
+    SELECT p.resource, jsonb_build_object(p.action, true) AS permissions
+    FROM auth.role_grants rg
+    JOIN auth.permissions p ON p.id = rg.permission_id
+    JOIN role_id ON role_id.role_id = rg.role_id
+
+    UNION ALL
+
+    SELECT p.resource, jsonb_build_object(p.action, true) AS permissions
+    FROM auth.user_tenant_permissions utp
+    JOIN auth.permissions p ON p.id = utp.permission_id, ctx
+    WHERE utp.user_id = ctx.uid
+      AND utp.tenant_id = ctx.tid
+      AND utp.effect = 'allow'
+),
+flat AS (
+    SELECT
+        resource,
+        key AS action,
+        (perm ->> key)::boolean AS allowed
+    FROM src AS s(resource, perm),
+         LATERAL jsonb_object_keys(perm) AS key
+),
+agg AS (
+    SELECT
+        resource,
+        action,
+        bool_or(allowed) AS allowed
+    FROM flat
+    GROUP BY resource, action
+),
+-- Denies por usuário (0106) + o que a matriz por tipo de conta tira (0122). Subtraídos por último:
+-- vencem qualquer allow.
+denies AS (
+    SELECT p.resource, p.action
+    FROM auth.user_tenant_permissions utp
+    JOIN auth.permissions p ON p.id = utp.permission_id, ctx
+    WHERE utp.user_id = ctx.uid
+      AND utp.tenant_id = ctx.tid
+      AND utp.effect = 'deny'
+
+    UNION
+
+    SELECT d.resource, d.action
+    FROM ctx, LATERAL auth.fn_auth__account_type_denies(ctx.uid, ctx.tid) d
+),
+agg_with_denies AS (
+    SELECT
+        a.resource,
+        a.action,
+        (a.allowed AND NOT EXISTS (
+            SELECT 1 FROM denies d WHERE d.resource = a.resource AND d.action = a.action
+        )) AS allowed
+    FROM agg a
+
+    UNION ALL
+
+    SELECT d.resource, d.action, false AS allowed
+    FROM denies d
+    WHERE NOT EXISTS (SELECT 1 FROM agg a2 WHERE a2.resource = d.resource AND a2.action = d.action)
+),
+by_resource AS (
+    SELECT
+        resource,
+        jsonb_object_agg(action, allowed) AS perms
+    FROM agg_with_denies
+    GROUP BY resource
+)
+SELECT COALESCE(
+               jsonb_object_agg(resource, perms),
+               '{}'::jsonb
+       )
+FROM by_resource;
+$function$;
+
+GRANT EXECUTE ON FUNCTION auth.get_auth__effective_permissions() TO anon, auth_user;
+
+-- ---------------------------------------------------------------------------------------------
+-- 2. Carimbos "as permissões mudaram" + último acesso
+-- ---------------------------------------------------------------------------------------------
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS perms_changed_at timestamptz;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS auth.rbac_state (
+  id               boolean     PRIMARY KEY DEFAULT true CHECK (id),
+  perms_changed_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO auth.rbac_state (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE auth.rbac_state ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON auth.rbac_state FROM PUBLIC, anon, auth_user;
+
+-- Mudança que vale para muita gente (perfil, matriz por tipo): carimbo global.
+CREATE OR REPLACE FUNCTION auth.tg_rbac__perms_changed_global()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+BEGIN
+  UPDATE auth.rbac_state SET perms_changed_at = clock_timestamp() WHERE id;
+  RETURN NULL;
+END;
+$$;
+
+-- Mudança de um usuário (papel no tenant, override): carimbo só dele.
+CREATE OR REPLACE FUNCTION auth.tg_rbac__perms_changed_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+BEGIN
+  IF TG_OP IN ('INSERT', 'UPDATE') THEN
+    UPDATE auth.users SET perms_changed_at = clock_timestamp() WHERE uid = NEW.user_id;
+  END IF;
+  IF TG_OP IN ('DELETE', 'UPDATE') THEN
+    UPDATE auth.users SET perms_changed_at = clock_timestamp() WHERE uid = OLD.user_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.tg_rbac__perms_changed_global() FROM PUBLIC, anon, auth_user;
+REVOKE ALL ON FUNCTION auth.tg_rbac__perms_changed_user() FROM PUBLIC, anon, auth_user;
+
+DROP TRIGGER IF EXISTS trg_role_grants_perms_changed ON auth.role_grants;
+CREATE TRIGGER trg_role_grants_perms_changed
+  AFTER INSERT OR UPDATE OR DELETE ON auth.role_grants
+  FOR EACH STATEMENT EXECUTE FUNCTION auth.tg_rbac__perms_changed_global();
+
+DROP TRIGGER IF EXISTS trg_account_type_permissions_changed ON auth.account_type_permissions;
+CREATE TRIGGER trg_account_type_permissions_changed
+  AFTER INSERT OR UPDATE OR DELETE ON auth.account_type_permissions
+  FOR EACH STATEMENT EXECUTE FUNCTION auth.tg_rbac__perms_changed_global();
+
+DROP TRIGGER IF EXISTS trg_user_roles_perms_changed ON auth.user_roles;
+CREATE TRIGGER trg_user_roles_perms_changed
+  AFTER INSERT OR UPDATE OR DELETE ON auth.user_roles
+  FOR EACH ROW EXECUTE FUNCTION auth.tg_rbac__perms_changed_user();
+
+DROP TRIGGER IF EXISTS trg_user_tenant_permissions_perms_changed ON auth.user_tenant_permissions;
+CREATE TRIGGER trg_user_tenant_permissions_perms_changed
+  AFTER INSERT OR UPDATE OR DELETE ON auth.user_tenant_permissions
+  FOR EACH ROW EXECUTE FUNCTION auth.tg_rbac__perms_changed_user();
+
+-- ---------------------------------------------------------------------------------------------
+-- 3. Estado da sessão e releitura das permissões (só o servidor, JWT service_role)
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION auth.fn_auth__is_service()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+  -- Dentro de SECURITY DEFINER o current_user é o dono; o que diz quem chamou é o claim do JWT
+  -- (o EXECUTE das RPCs de serviço já é só do service_role — isto é a segunda trava).
+  SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role';
+$$;
+
+-- { is_active, sessions_revoked_at, perms_changed_at } — perms_changed_at = o mais novo entre o
+-- carimbo do usuário e o global. NULL = usuário não existe.
+CREATE OR REPLACE FUNCTION auth.fn_auth__session_status(p_user uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  v_row record;
+  v_global timestamptz;
+BEGIN
+  IF NOT auth.fn_auth__is_service() THEN
+    RAISE EXCEPTION 'service only' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT u.is_active, u.sessions_revoked_at, u.perms_changed_at, u.last_seen_at
+    INTO v_row
+  FROM auth.users u WHERE u.uid = p_user;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT s.perms_changed_at INTO v_global FROM auth.rbac_state s WHERE s.id;
+
+  -- Último acesso: no máximo uma gravação a cada 10 min por usuário.
+  IF v_row.is_active IS TRUE
+     AND (v_row.last_seen_at IS NULL OR v_row.last_seen_at < now() - interval '10 minutes') THEN
+    UPDATE auth.users SET last_seen_at = now() WHERE uid = p_user;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'is_active', v_row.is_active IS TRUE,
+    'sessions_revoked_at', v_row.sessions_revoked_at,
+    'perms_changed_at', GREATEST(v_row.perms_changed_at, v_global)
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_auth__session_status(uuid) FROM PUBLIC, anon, auth_user;
+GRANT EXECUTE ON FUNCTION auth.fn_auth__session_status(uuid) TO service_role;
+
+-- Permissões atuais do usuário no tenant da sessão (mesmo cálculo do login). NULL = conta inativa,
+-- inexistente ou fora do tenant (o proxy trata como sessão revogada).
+CREATE OR REPLACE FUNCTION auth.fn_auth__session_refresh(p_user uuid, p_tenant uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  v_is_root boolean;
+  v_active boolean;
+  v_tenant_type text;
+  v_perms jsonb;
+BEGIN
+  IF NOT auth.fn_auth__is_service() THEN
+    RAISE EXCEPTION 'service only' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT u.is_root, u.is_active INTO v_is_root, v_active FROM auth.users u WHERE u.uid = p_user;
+  IF v_active IS NOT TRUE THEN
+    RETURN NULL;
+  END IF;
+  IF NOT COALESCE(v_is_root, false)
+     AND NOT EXISTS (SELECT 1 FROM auth.user_roles ur WHERE ur.user_id = p_user AND ur.tenant_id = p_tenant) THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT t.type INTO v_tenant_type FROM auth.tenants t WHERE t.uid = p_tenant;
+
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object(
+      'user_id', p_user::text,
+      'tenant_id', p_tenant::text,
+      'tenant_type', v_tenant_type,
+      'is_root', COALESCE(v_is_root, false)
+    )::text,
+    true
+  );
+
+  SELECT auth.get_auth__effective_permissions() INTO v_perms;
+
+  RETURN jsonb_build_object(
+    'tenant_type', v_tenant_type,
+    'is_root', COALESCE(v_is_root, false),
+    'perms', COALESCE(v_perms, '{}'::jsonb)
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_auth__session_refresh(uuid, uuid) FROM PUBLIC, anon, auth_user;
+GRANT EXECUTE ON FUNCTION auth.fn_auth__session_refresh(uuid, uuid) TO service_role;
+
+-- ---------------------------------------------------------------------------------------------
+-- 4. RPCs da tela "Módulos por tipo de conta" (root)
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION auth.fn_rbac__is_root_now()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+  -- Confere no banco (não só no JWT): root rebaixado não age com a sessão antiga.
+  SELECT EXISTS (
+    SELECT 1 FROM auth.users u
+    WHERE u.uid = auth.fun_auth_user_id() AND u.is_root AND u.is_active IS TRUE
+  );
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_rbac__is_root_now() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION auth.fn_rbac__is_root_now() TO auth_user;
+
+-- Liga/desliga um conjunto de permissões (um "módulo") para um tipo de conta. allowed=true apaga
+-- as linhas (volta a valer o papel); false grava a restrição. Devolve quantas contas ativas são
+-- desse tipo (para a tela confirmar "isto tira X de N contas").
+CREATE OR REPLACE FUNCTION auth.fn_rbac__set_account_type_permissions(
+  p_account_type text,
+  p_permission_ids bigint[],
+  p_allowed boolean
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  v_type text := upper(btrim(coalesce(p_account_type, '')));
+  v_me uuid := auth.fun_auth_user_id();
+BEGIN
+  IF NOT auth.fn_rbac__is_root_now() THEN
+    RAISE EXCEPTION 'Só o root muda os módulos por tipo de conta.' USING ERRCODE = '42501';
+  END IF;
+  IF v_type = '' OR v_type = 'ROOT' THEN
+    RAISE EXCEPTION 'Tipo de conta inválido.' USING ERRCODE = '22023';
+  END IF;
+  IF p_permission_ids IS NULL OR cardinality(p_permission_ids) = 0 THEN
+    RAISE EXCEPTION 'Informe as permissões do módulo.' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_allowed THEN
+    DELETE FROM auth.account_type_permissions
+     WHERE account_type = v_type AND permission_id = ANY (p_permission_ids);
+  ELSE
+    INSERT INTO auth.account_type_permissions (account_type, permission_id, allowed, updated_at, updated_by)
+    SELECT v_type, p.id, false, now(), v_me
+      FROM auth.permissions p WHERE p.id = ANY (p_permission_ids)
+    ON CONFLICT (account_type, permission_id)
+      DO UPDATE SET allowed = false, updated_at = now(), updated_by = v_me;
+  END IF;
+
+  RETURN (
+    SELECT count(*)::integer FROM auth.fn_rbac__account_type_users() x WHERE x.account_type = v_type
+  );
+END;
+$$;
+
+-- Tipo de conta de cada usuário ativo (no tenant "principal": o que ele é dono, senão o primeiro).
+-- Interna (sem GRANT): base das contagens.
+CREATE OR REPLACE FUNCTION auth.fn_rbac__account_type_users()
+RETURNS TABLE (user_id uuid, tenant_id uuid, account_type text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+  WITH principal AS (
+    SELECT DISTINCT ON (ur.user_id) ur.user_id, ur.tenant_id
+    FROM auth.user_roles ur
+    JOIN auth.users u ON u.uid = ur.user_id AND u.is_active IS TRUE AND u.deleted_at IS NULL
+    LEFT JOIN auth.tenants t ON t.uid = ur.tenant_id
+    ORDER BY ur.user_id, (t.owner_uid = ur.user_id) DESC NULLS LAST, t.created_at
+  )
+  SELECT p.user_id, p.tenant_id, auth.fn_auth__account_type(p.user_id, p.tenant_id)
+  FROM principal p;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_rbac__account_type_users() FROM PUBLIC, anon, auth_user;
+
+CREATE OR REPLACE FUNCTION auth.fn_rbac__account_type_overview()
+RETURNS TABLE (account_type text, users bigint)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+BEGIN
+  IF NOT auth.fn_rbac__is_root_now() THEN
+    RAISE EXCEPTION 'Só o root vê os tipos de conta.' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT x.account_type, count(*)::bigint FROM auth.fn_rbac__account_type_users() x GROUP BY 1;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_rbac__set_account_type_permissions(text, bigint[], boolean) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION auth.fn_rbac__account_type_overview() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION auth.fn_rbac__set_account_type_permissions(text, bigint[], boolean) TO auth_user;
+GRANT EXECUTE ON FUNCTION auth.fn_rbac__account_type_overview() TO auth_user;
+
+NOTIFY pgrst, 'reload schema';
+
+
+-- ===================================================================
+-- 0123_ver_como_usuario.sql
+-- ===================================================================
+
+-- 0123 — "Ver como usuário" (impersonação só leitura, para o suporte root).
+--
+--   * auth.impersonacao_log: trilha de auditoria (quem viu quem, quando, de onde, por quê acabou).
+--   * auth.fn_auth__ver_como_inicio / _fim: só service_role (o servidor do app). O início devolve o
+--     mesmo resultado do login do alvo + log_id; o fim carimba o log uma única vez.
+--   * auth.fn_auth__session_status ganha p_touch: a visão como outro usuário não pode atualizar o
+--     "último acesso" (last_seen_at) do alvo.
+--
+-- Idempotente (IF NOT EXISTS / CREATE OR REPLACE / DROP FUNCTION IF EXISTS).
+
+-- ---------------------------------------------------------------------------------------------
+-- 1. Log de impersonação
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS auth.impersonacao_log (
+  id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  root_user_id   uuid        NOT NULL,
+  alvo_user_id   uuid        NOT NULL,
+  alvo_tenant_id uuid,
+  inicio         timestamptz NOT NULL DEFAULT now(),
+  fim            timestamptz,
+  fim_motivo     text        CHECK (fim_motivo IN ('sair', 'logout', 'expirou')),
+  ip             text,
+  user_agent     text
+);
+
+COMMENT ON TABLE auth.impersonacao_log IS
+  'Auditoria do "ver como usuário". Escrita/leitura só pelas RPCs fn_auth__ver_como_* (service_role); sem policy para auth_user/anon.';
+
+CREATE INDEX IF NOT EXISTS impersonacao_log_root_idx ON auth.impersonacao_log (root_user_id, inicio DESC);
+CREATE INDEX IF NOT EXISTS impersonacao_log_alvo_idx ON auth.impersonacao_log (alvo_user_id, inicio DESC);
+
+ALTER TABLE auth.impersonacao_log ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON auth.impersonacao_log FROM PUBLIC, anon, auth_user;
+
+-- ---------------------------------------------------------------------------------------------
+-- 2. Início da visão
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION auth.fn_auth__ver_como_inicio(
+  p_root uuid,
+  p_alvo uuid,
+  p_ip text,
+  p_user_agent text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  v_alvo_root boolean;
+  v_alvo_active boolean;
+  v_tenant uuid;
+  v_log uuid;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.uid = p_root AND u.is_root AND u.is_active IS TRUE) THEN
+    RAISE EXCEPTION 'Só root pode ver como outro usuário.' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_alvo = p_root THEN
+    RAISE EXCEPTION 'Não dá para ver como você mesmo.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT u.is_root, u.is_active INTO v_alvo_root, v_alvo_active FROM auth.users u WHERE u.uid = p_alvo;
+  IF NOT FOUND OR v_alvo_active IS NOT TRUE THEN
+    RAISE EXCEPTION 'Conta não encontrada ou bloqueada.' USING ERRCODE = '42501';
+  END IF;
+  IF v_alvo_root THEN
+    RAISE EXCEPTION 'Não dá para ver como outro root.' USING ERRCODE = '42501';
+  END IF;
+
+  -- Mesma escolha de tenant do login (fun_auth__build_login_result).
+  SELECT ur.tenant_id INTO v_tenant FROM auth.user_roles ur WHERE ur.user_id = p_alvo LIMIT 1;
+
+  INSERT INTO auth.impersonacao_log (root_user_id, alvo_user_id, alvo_tenant_id, ip, user_agent)
+  VALUES (p_root, p_alvo, v_tenant, p_ip, p_user_agent)
+  RETURNING id INTO v_log;
+
+  RETURN auth.fun_auth__build_login_result(p_alvo) || jsonb_build_object('log_id', v_log);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_auth__ver_como_inicio(uuid, uuid, text, text) FROM PUBLIC, anon, auth_user;
+GRANT EXECUTE ON FUNCTION auth.fn_auth__ver_como_inicio(uuid, uuid, text, text) TO service_role;
+
+-- ---------------------------------------------------------------------------------------------
+-- 3. Fim da visão (idempotente: só carimba uma vez)
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION auth.fn_auth__ver_como_fim(p_log_id uuid, p_motivo text)
+RETURNS void
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+BEGIN
+  UPDATE auth.impersonacao_log
+     SET fim = now(), fim_motivo = p_motivo
+   WHERE id = p_log_id AND fim IS NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_auth__ver_como_fim(uuid, text) FROM PUBLIC, anon, auth_user;
+GRANT EXECUTE ON FUNCTION auth.fn_auth__ver_como_fim(uuid, text) TO service_role;
+
+-- ---------------------------------------------------------------------------------------------
+-- 4. session_status com p_touch (mesmo corpo da 0122; só o last_seen_at fica condicional)
+-- ---------------------------------------------------------------------------------------------
+DROP FUNCTION IF EXISTS auth.fn_auth__session_status(uuid);
+
+CREATE OR REPLACE FUNCTION auth.fn_auth__session_status(p_user uuid, p_touch boolean DEFAULT true)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = auth, public
+AS $$
+DECLARE
+  v_row record;
+  v_global timestamptz;
+BEGIN
+  IF NOT auth.fn_auth__is_service() THEN
+    RAISE EXCEPTION 'service only' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT u.is_active, u.sessions_revoked_at, u.perms_changed_at, u.last_seen_at
+    INTO v_row
+  FROM auth.users u WHERE u.uid = p_user;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT s.perms_changed_at INTO v_global FROM auth.rbac_state s WHERE s.id;
+
+  -- Último acesso: no máximo uma gravação a cada 10 min por usuário; p_touch=false (ver como
+  -- usuário) nunca grava.
+  IF p_touch
+     AND v_row.is_active IS TRUE
+     AND (v_row.last_seen_at IS NULL OR v_row.last_seen_at < now() - interval '10 minutes') THEN
+    UPDATE auth.users SET last_seen_at = now() WHERE uid = p_user;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'is_active', v_row.is_active IS TRUE,
+    'sessions_revoked_at', v_row.sessions_revoked_at,
+    'perms_changed_at', GREATEST(v_row.perms_changed_at, v_global)
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION auth.fn_auth__session_status(uuid, boolean) FROM PUBLIC, anon, auth_user;
+GRANT EXECUTE ON FUNCTION auth.fn_auth__session_status(uuid, boolean) TO service_role;
