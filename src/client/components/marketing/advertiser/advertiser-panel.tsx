@@ -16,6 +16,8 @@ import { LoadError } from './ui';
  * (e, se quiser, `display`: créditos em vez de R$, sem banners, extrato completo).
  */
 const TABS = ['saldo', 'impulsionar', 'banners', 'metricas'] as const;
+/** Aba com alvo de toque de 44 px e texto de 15 px. */
+const TAB = 'min-h-11 px-4 text-[0.9375rem]';
 
 type PanelProps = {
   tenantId: string;
@@ -45,27 +47,41 @@ function Panel({ tenantId, initialTab, initialServiceUid }: PanelProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+      <header className="flex flex-col gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-          <p className="mt-1 max-w-prose text-sm text-muted-foreground">{lead}</p>
+          <h1 className="font-titulo text-2xl font-medium tracking-tight">{title}</h1>
+          <p className="mt-1 max-w-prose text-[0.9375rem] text-muted-foreground">{lead}</p>
         </div>
-        <div className="text-right">
-          <p className="text-sm text-muted-foreground">{words.balanceAvailable}</p>
-          <p className="text-2xl font-semibold tabular-nums" aria-live="polite">
+        {/* O saldo é o número que a pessoa veio ver: cartão próprio, visível em toda aba. */}
+        <div className="rounded-2xl bg-card p-4 shadow-[var(--shadow-soft-2)] sm:p-5">
+          <p className="text-[0.9375rem] text-muted-foreground">{words.balanceAvailable}</p>
+          <p className="mt-0.5 font-titulo text-3xl font-medium tabular-nums" aria-live="polite">
             {bal.loading && !bal.data ? '…' : money(balance.balanceCents)}
           </p>
+          <dl
+            className="mt-3 grid grid-cols-2 gap-3 pt-3"
+            style={{ borderTop: '1px solid color-mix(in oklch, var(--border) 55%, transparent)' }}
+          >
+            <div className="min-w-0">
+              <dt className="text-[0.8125rem] text-muted-foreground">Reservado em {words.spendTargets}</dt>
+              <dd className="mt-0.5 text-base font-semibold tabular-nums">{money(balance.committedCents)}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[0.8125rem] text-muted-foreground">{words.totalCredited}</dt>
+              <dd className="mt-0.5 text-base font-semibold tabular-nums">{money(balance.creditedCents)}</dd>
+            </div>
+          </dl>
         </div>
       </header>
       {bal.error ? <LoadError message={bal.error} onRetry={bal.reload} /> : null}
 
       <Tabs defaultValue={startTab} className="flex flex-col gap-4">
         <div className="overflow-x-auto">
-          <TabsList className="w-max min-w-full justify-start sm:min-w-0">
-            <TabsTrigger value="saldo">{words.balance}</TabsTrigger>
-            <TabsTrigger value="impulsionar">Impulsionar</TabsTrigger>
-            {banners ? <TabsTrigger value="banners">Banners</TabsTrigger> : null}
-            <TabsTrigger value="metricas">Métricas</TabsTrigger>
+          <TabsList className="h-auto w-max min-w-full justify-start sm:min-w-0">
+            <TabsTrigger value="saldo" className={TAB}>{words.balance}</TabsTrigger>
+            <TabsTrigger value="impulsionar" className={TAB}>Impulsionar</TabsTrigger>
+            {banners ? <TabsTrigger value="banners" className={TAB}>Banners</TabsTrigger> : null}
+            <TabsTrigger value="metricas" className={TAB}>Métricas</TabsTrigger>
           </TabsList>
         </div>
         <TabsContent value="saldo">

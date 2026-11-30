@@ -35,13 +35,13 @@ export function PeriodFields({
     <div className="flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={words.dailyLabel} hint={dailyHint}>
-          <Input inputMode="decimal" value={draft.dailyText} onChange={(e) => onChange({ ...draft, dailyText: e.target.value })} />
+          <Input className="h-11 text-base" inputMode="decimal" value={draft.dailyText} onChange={(e) => onChange({ ...draft, dailyText: e.target.value })} />
         </Field>
         <Field label="Começa em" hint={dateHint}>
-          <Input type="date" min={today} value={draft.startsOn} onChange={(e) => onChange({ ...draft, startsOn: e.target.value })} />
+          <Input className="h-11 text-base" type="date" min={today} value={draft.startsOn} onChange={(e) => onChange({ ...draft, startsOn: e.target.value })} />
         </Field>
         <Field label="Termina em" hint={`Até ${formatDay(addDays(draft.startsOn || today, 89))} (90 dias)`}>
-          <Input type="date" min={draft.startsOn || today} value={draft.endsOn} onChange={(e) => onChange({ ...draft, endsOn: e.target.value })} />
+          <Input className="h-11 text-base" type="date" min={draft.startsOn || today} value={draft.endsOn} onChange={(e) => onChange({ ...draft, endsOn: e.target.value })} />
         </Field>
       </div>
       {directPayment ? (
@@ -117,13 +117,13 @@ export function StopButton({
 
   if (!asking) {
     return (
-      <Button type="button" size="sm" variant="outline" onClick={() => setAsking(true)}>
+      <Button type="button" size="sm" className="min-h-11" variant="outline" onClick={() => setAsking(true)}>
         Parar
       </Button>
     );
   }
   return (
-    <div className="flex flex-col gap-2 rounded-lg border bg-muted/40 p-3 text-sm" role="group" aria-label="Confirmar parada">
+    <div className="flex flex-col gap-2 rounded-xl bg-muted/50 p-3 text-[0.9375rem]" role="group" aria-label="Confirmar parada">
       <p>
         {sit === 'scheduled' ? 'Cancelar antes de começar' : `Parar a partir de ${formatDay(stop)}`}.{' '}
         {refund > 0 ? (
@@ -136,11 +136,11 @@ export function StopButton({
       </p>
       {error ? <Notice tone="error">{error}</Notice> : null}
       <div className="flex gap-2">
-        <Button type="button" size="sm" onClick={confirm} disabled={busy}>
+        <Button type="button" size="sm" className="min-h-11" onClick={confirm} disabled={busy}>
           {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
           Confirmar
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => setAsking(false)} disabled={busy}>
+        <Button type="button" size="sm" className="min-h-11" variant="ghost" onClick={() => setAsking(false)} disabled={busy}>
           Manter
         </Button>
       </div>

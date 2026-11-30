@@ -145,7 +145,7 @@ export function PixBox({ pix }: { pix: PixData }) {
         <Field label="PIX copia e cola">
           <Input readOnly value={pix.brCode} onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
         </Field>
-        <Button type="button" variant="outline" size="sm" onClick={copy} className="self-start">
+        <Button type="button" variant="outline" size="sm" onClick={copy} className="min-h-11 self-start">
           {copied ? 'Copiado!' : 'Copiar código'}
         </Button>
         {expires && !Number.isNaN(expires.getTime()) ? (
@@ -243,13 +243,13 @@ export function PixPurchase({
   if (checkout) {
     const waiting = !status || status.outcome === 'waiting';
     return (
-      <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3">
+      <div className="flex flex-col gap-3 rounded-xl bg-muted/50 p-3">
         <p className="text-sm font-medium">PIX de {payMoney(checkout.amountCents ?? totalCents)}</p>
         {waiting && checkout.pix ? <PixBox pix={checkout.pix} /> : null}
         {waiting && checkout.instructions ? <p className="text-xs text-muted-foreground">{checkout.instructions}</p> : null}
         <PurchaseStatusLine status={status} />
         {!waiting ? (
-          <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => setCheckout(null)}>
+          <Button type="button" size="sm" variant="outline" className="min-h-11 self-start" onClick={() => setCheckout(null)}>
             {status?.outcome === 'closed' ? 'Gerar outro PIX' : 'Fazer outra compra'}
           </Button>
         ) : null}
@@ -262,7 +262,7 @@ export function PixPurchase({
       {error ? <Notice tone="error">{error}</Notice> : null}
       {tooLow ? <Notice tone="warn">O pagamento por PIX começa em {payMoney(MIN_PAYMENT_CENTS)}. Aumente a diária ou os dias.</Notice> : null}
       <div>
-        <Button type="button" onClick={pay} disabled={disabled || busy || tooLow || totalCents <= 0}>
+        <Button type="button" onClick={pay} disabled={disabled || busy || tooLow || totalCents <= 0} className="min-h-11 w-full text-base sm:w-auto">
           {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
           {label} · {payMoney(totalCents)}
         </Button>

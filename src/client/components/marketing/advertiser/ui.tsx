@@ -6,7 +6,7 @@ import type { Situation } from '../../../../shared/marketing/cost';
 import { Button } from '../../ui/button';
 
 export const selectClass =
-  'flex h-10 w-full rounded-[var(--ui-radius-field,0.375rem)] border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-11 w-full rounded-[var(--ui-radius-field,0.375rem)] border border-input bg-background px-3 py-2 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 export function formatDay(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -20,10 +20,10 @@ export function formatInt(n: number): string {
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+    <label className="flex min-w-0 flex-col gap-1 text-[0.9375rem] font-medium">
       {label}
       {children}
-      {hint ? <span className="text-xs font-normal text-muted-foreground">{hint}</span> : null}
+      {hint ? <span className="text-[0.8125rem] font-normal text-muted-foreground">{hint}</span> : null}
     </label>
   );
 }
@@ -33,11 +33,11 @@ export function Notice({ tone = 'info', children }: { tone?: 'info' | 'error' | 
     <div
       role={tone === 'error' ? 'alert' : 'status'}
       className={cn(
-        'flex items-start gap-2 rounded-lg border px-3 py-2 text-sm',
-        tone === 'error' && 'border-destructive/40 bg-destructive/10 text-destructive',
-        tone === 'warn' && 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300',
-        tone === 'ok' && 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
-        tone === 'info' && 'border-border bg-muted/50 text-foreground',
+        'flex items-start gap-2 rounded-xl px-3 py-2.5 text-[0.9375rem]',
+        tone === 'error' && 'bg-destructive/10 text-destructive',
+        tone === 'warn' && 'bg-amber-500/10 text-amber-800 dark:text-amber-300',
+        tone === 'ok' && 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
+        tone === 'info' && 'bg-muted/60 text-foreground',
       )}
     >
       {tone === 'error' || tone === 'warn' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : null}
@@ -59,7 +59,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry?: () 
     <div className="flex flex-col items-start gap-2">
       <Notice tone="error">{message}</Notice>
       {onRetry ? (
-        <Button variant="outline" size="sm" onClick={onRetry}>
+        <Button variant="outline" size="sm" className="min-h-11" onClick={onRetry}>
           Tentar de novo
         </Button>
       ) : null}
@@ -82,8 +82,8 @@ export function Stat({
   bare?: boolean;
 }) {
   return (
-    <div className={cn('min-w-0 p-4', !bare && 'rounded-[var(--ui-radius-card,1rem)] border bg-card')}>
-      <p className="text-sm text-muted-foreground">{label}</p>
+    <div className={cn('min-w-0 p-4', !bare && 'rounded-2xl bg-card shadow-[var(--shadow-soft-1)]')}>
+      <p className="text-[0.875rem] text-muted-foreground">{label}</p>
       <p className={cn('mt-1 break-words font-semibold tabular-nums', strong ? 'text-3xl' : 'text-xl')}>{value}</p>
       {hint ? <p className="mt-1 text-sm text-muted-foreground">{hint}</p> : null}
     </div>
@@ -93,7 +93,7 @@ export function Stat({
 export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-base font-semibold">{children}</h2>
+      <h2 className="font-titulo text-lg font-medium">{children}</h2>
       {aside}
     </div>
   );
@@ -106,15 +106,15 @@ const SITUATION_LABEL: Record<Situation, string> = {
   ended: 'Encerrado',
 };
 const SITUATION_CLASS: Record<Situation, string> = {
-  scheduled: 'border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300',
-  live: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
-  stopped: 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300',
-  ended: 'border-border bg-muted text-muted-foreground',
+  scheduled: 'bg-sky-500/10 text-sky-800 dark:text-sky-300',
+  live: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
+  stopped: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
+  ended: 'bg-muted text-muted-foreground',
 };
 
 export function SituationBadge({ situation }: { situation: Situation }) {
   return (
-    <span className={cn('inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold', SITUATION_CLASS[situation])}>
+    <span className={cn('inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[0.8125rem] font-medium', SITUATION_CLASS[situation])}>
       {SITUATION_LABEL[situation]}
     </span>
   );
@@ -132,13 +132,13 @@ export function Pager({
   if (totalPages <= 1) return null;
   return (
     <nav aria-label="Paginação" className="mt-3 flex items-center justify-between gap-2 text-sm">
-      <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+      <Button variant="outline" size="sm" className="min-h-11" disabled={page <= 1} onClick={() => onPage(page - 1)}>
         Anterior
       </Button>
       <span className="text-muted-foreground">
         Página {page} de {totalPages}
       </span>
-      <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>
+      <Button variant="outline" size="sm" className="min-h-11" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>
         Próxima
       </Button>
     </nav>
@@ -156,7 +156,7 @@ export function DailyBars({ label, series }: { label: string; series: { day: str
   const bw = Math.max(1, (W - gap * (n - 1)) / n);
   return (
     <figure>
-      <figcaption className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
+      <figcaption className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 text-[0.8125rem]">
         <span className="font-medium">{label}</span>
         <span className="text-muted-foreground">
           total {formatInt(total)} · pico {formatInt(peak)}
@@ -170,7 +170,7 @@ export function DailyBars({ label, series }: { label: string; series: { day: str
         })}
       </svg>
       {series.length > 0 ? (
-        <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
+        <div className="mt-1 flex justify-between text-[0.8125rem] text-muted-foreground">
           <span>{formatDay(series[0].day)}</span>
           <span>{formatDay(series[series.length - 1].day)}</span>
         </div>

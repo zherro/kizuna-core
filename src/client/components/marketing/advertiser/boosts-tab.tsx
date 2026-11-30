@@ -76,8 +76,8 @@ function NewBoost({
   }
 
   return (
-    <section className="rounded-[var(--ui-radius-card,1rem)] border bg-card p-4" aria-labelledby="new-boost">
-      <h2 id="new-boost" className="text-base font-semibold">
+    <section className="rounded-2xl bg-card shadow-[var(--shadow-soft-1)] p-4" aria-labelledby="new-boost">
+      <h2 id="new-boost" className="font-titulo text-lg font-medium">
         Impulsionar um anúncio
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
@@ -114,7 +114,7 @@ function NewBoost({
         ) : null}
         {!direct || evaluation.check.ok ? (
           <div>
-            <Button type="button" variant={direct ? 'outline' : 'default'} onClick={submit} disabled={!canSubmit}>
+            <Button type="button" variant={direct ? 'outline' : 'default'} onClick={submit} disabled={!canSubmit} className="min-h-11 w-full text-base sm:w-auto">
               {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
               {direct ? words.useBalance : 'Impulsionar por'} {money(evaluation.totalCents)}
             </Button>
@@ -146,7 +146,7 @@ function BoostList({ services, refreshKey, onChanged }: { services: OwnService[]
               const period = { startsOn: b.startsOn, endsOn: b.endsOn, stoppedOn: b.stoppedOn };
               const sit = situation(period);
               return (
-                <li key={b.id} className="rounded-[var(--ui-radius-card,1rem)] border bg-card p-4">
+                <li key={b.id} className="rounded-2xl bg-card shadow-[var(--shadow-soft-1)] p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <p className="min-w-0 break-words font-medium">{titleByUid.get(b.serviceUid) ?? 'Anúncio'}</p>
                     <SituationBadge situation={sit} />

@@ -153,7 +153,7 @@ function NewBanner({ tenantId, balance, onCreated }: { tenantId: string; balance
   }
 
   return (
-    <section className="rounded-[var(--ui-radius-card,1rem)] border bg-card p-4" aria-labelledby="new-banner">
+    <section className="rounded-2xl bg-card shadow-[var(--shadow-soft-1)] p-4" aria-labelledby="new-banner">
       <h2 id="new-banner" className="text-base font-semibold">
         Divulgar um banner
       </h2>
@@ -273,7 +273,7 @@ function CampaignList({ refreshKey, onChanged }: { refreshKey: number; onChanged
               const sit = situation(period);
               const approved = c?.reviewStatus === 'approved';
               return (
-                <li key={k.id} className="rounded-[var(--ui-radius-card,1rem)] border bg-card p-4">
+                <li key={k.id} className="rounded-2xl bg-card shadow-[var(--shadow-soft-1)] p-4">
                   <div className="flex gap-3">
                     {c ? (
                       // eslint-disable-next-line @next/next/no-img-element -- criativo do próprio anunciante

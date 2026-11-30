@@ -135,8 +135,8 @@ function PaidOrganic({ split }: { split: ReturnType<typeof splitPaidOrganic> }) 
     </tr>
   );
   return (
-    <section className="rounded-[var(--ui-radius-card,1rem)] border bg-card p-4" aria-label="Pago e orgânico">
-      <h3 className="text-sm font-semibold">De onde veio</h3>
+    <section className="rounded-2xl bg-card shadow-[var(--shadow-soft-1)] p-4" aria-label="Pago e orgânico">
+      <h3 className="font-titulo text-base font-medium">De onde veio</h3>
       <p className="mt-1 text-xs text-muted-foreground">
         “Pelo impulsionamento” conta o anúncio exibido nas vagas com o selo Patrocinado (topo da busca, início das
         trilhas) e o que veio de quem clicou nelas. “Orgânico” é o que ele teve no mesmo período sem a vaga.
@@ -165,8 +165,8 @@ function Comparison({ before, views, impressions, days }: { before: { views: num
   const i = lift(before.impressions, impressions, days);
   const fmt = (pct: number | null) => (pct === null ? 'sem base' : `${pct > 0 ? '+' : ''}${pct}%`);
   return (
-    <section className="rounded-[var(--ui-radius-card,1rem)] border bg-card p-4" aria-label="Ganho do impulsionamento">
-      <h3 className="text-sm font-semibold">Ganho sobre os {days} dia(s) anteriores ao início</h3>
+    <section className="rounded-2xl bg-card shadow-[var(--shadow-soft-1)] p-4" aria-label="Ganho do impulsionamento">
+      <h3 className="font-titulo text-base font-medium">Ganho sobre os {days} dia(s) anteriores ao início</h3>
       <dl className="mt-2 grid grid-cols-2 gap-3 text-sm">
         <div>
           <dt className="text-xs text-muted-foreground">Visualizações</dt>

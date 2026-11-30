@@ -12,7 +12,7 @@ import { statementLabel } from '../../../../shared/marketing/display';
 import { useMarketingDisplay } from '../display-context';
 import { PixBox, PurchaseStatusLine, usePurchaseStatus, type CheckoutResponse } from './pix-checkout';
 import { useLoad } from './use-load';
-import { Field, formatDay, LoadError, Loading, Notice, Pager, SectionTitle, Stat } from './ui';
+import { Field, formatDay, LoadError, Loading, Notice, Pager, SectionTitle } from './ui';
 
 export const MIN_TOPUP_CENTS = 1000;
 const PRESETS = [2000, 5000, 10000, 20000];
@@ -86,14 +86,14 @@ function TopUp({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <section className="rounded-[var(--ui-radius-card,1rem)] border bg-card p-4" aria-labelledby="topup-title">
-      <h2 id="topup-title" className="text-base font-semibold">
+    <section className="rounded-2xl bg-card shadow-[var(--shadow-soft-1)] p-4" aria-labelledby="topup-title">
+      <h2 id="topup-title" className="font-titulo text-lg font-medium">
         {words.addBalance}
       </h2>
-      <p className="mt-1 text-sm text-muted-foreground">{words.topupLead}</p>
+      <p className="mt-1 text-[0.9375rem] text-muted-foreground">{words.topupLead}</p>
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Valores sugeridos">
         {PRESETS.map((c) => (
-          <Button key={c} type="button" size="sm" variant="outline" onClick={() => setText((c / 100).toFixed(2).replace('.', ','))}>
+          <Button key={c} type="button" size="sm" className="min-h-11 px-4 text-[0.9375rem]" variant="outline" onClick={() => setText((c / 100).toFixed(2).replace('.', ','))}>
             {money(c)}
           </Button>
         ))}
@@ -101,10 +101,10 @@ function TopUp({ onDone }: { onDone: () => void }) {
       <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="sm:w-56">
           <Field label={words.amountLabel} hint={`Mínimo ${money(MIN_TOPUP_CENTS)}${words.unitHint ? ` · ${words.unitHint}` : ''}`}>
-            <Input inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={!check.ok} />
+            <Input inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={!check.ok} className="h-11 text-base" />
           </Field>
         </div>
-        <Button type="button" onClick={submit} disabled={busy || !check.ok} className="sm:mb-5">
+        <Button type="button" onClick={submit} disabled={busy || !check.ok} className="min-h-11 w-full text-base sm:mb-5 sm:w-auto">
           {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
           Ir para o pagamento
         </Button>
@@ -146,12 +146,12 @@ function Intents({ refreshKey }: { refreshKey: number }) {
   return (
     <section>
       <SectionTitle>Pedidos de recarga</SectionTitle>
-      <ul className="divide-y rounded-[var(--ui-radius-card,1rem)] border bg-card">
+      <ul className="grid sm:gap-2">
         {rows.map((r) => (
-          <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+          <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[0.9375rem] sm:rounded-2xl sm:bg-card sm:px-4 sm:py-3 sm:shadow-[var(--shadow-soft-1)]">
             <span className="font-medium tabular-nums">{money(r.amountCents)}</span>
             <span className="text-muted-foreground">{formatDay(r.createdAt.slice(0, 10))}</span>
-            <span className={cn('rounded-full border px-2.5 py-0.5 text-xs font-semibold', r.status === 'paid' && 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300')}>
+            <span className={cn('rounded-full bg-muted px-2.5 py-0.5 text-[0.8125rem] font-medium', r.status === 'paid' && 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300')}>
               {INTENT_LABEL[r.status] ?? r.status}
             </span>
           </li>
@@ -200,17 +200,17 @@ function Ledger({ refreshKey }: { refreshKey: number }) {
       ) : null}
       {l.data && l.data.items.length > 0 ? (
         <>
-          <ul className="divide-y rounded-[var(--ui-radius-card,1rem)] border bg-card">
+          <ul className="grid sm:gap-2">
             {l.data.items.map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+              <li key={r.id} className="flex items-center justify-between gap-3 py-2.5 text-[0.9375rem] sm:rounded-2xl sm:bg-card sm:px-4 sm:py-3 sm:shadow-[var(--shadow-soft-1)]">
                 <div className="min-w-0">
                   <p className="font-medium">{statementLabel(r, display)}</p>
-                  <p className="truncate text-xs text-muted-foreground">
+                  <p className="truncate text-[0.8125rem] text-muted-foreground">
                     {formatDay(r.day)}
                     {r.note ? ` · ${r.note}` : ''}
                   </p>
                 </div>
-                <span className={cn('shrink-0 font-semibold tabular-nums', r.amountCents < 0 && 'text-destructive')}>
+                <span className={cn('shrink-0 text-base font-semibold tabular-nums', r.amountCents < 0 && 'text-destructive')}>
                   {r.amountCents > 0 ? '+' : ''}
                   {money(r.amountCents)}
                 </span>
@@ -224,16 +224,11 @@ function Ledger({ refreshKey }: { refreshKey: number }) {
   );
 }
 
-export function WalletTab({ balance, reloadBalance }: { balance: Balance; reloadBalance: () => void }) {
+export function WalletTab({ reloadBalance }: { balance: Balance; reloadBalance: () => void }) {
   const [refreshKey, setRefreshKey] = useState(0);
-  const { money, words } = useMarketingDisplay();
   return (
     <div className="flex flex-col gap-6">
-      {/* O disponível já está no topo do painel (visível em toda aba): aqui só o resto, num cartão. */}
-      <div className="grid grid-cols-2 divide-x rounded-[var(--ui-radius-card,1rem)] border bg-card">
-        <Stat bare label={`Reservado em ${words.spendTargets}`} value={money(balance.committedCents)} />
-        <Stat bare label={words.totalCredited} value={money(balance.creditedCents)} />
-      </div>
+      {/* Disponível, reservado e total recebido ficam no cartão do topo do painel (toda aba). */}
       <TopUp
         onDone={() => {
           setRefreshKey((k) => k + 1);
