@@ -197,6 +197,27 @@ describe('expiração volta para o root', () => {
     warn.mockRestore();
   });
 
+  it('expirado + session_root válido + escrita → 403, não executa como root, cookies trocados', async () => {
+    for (const path of ['/api/resources/services', '/painel/contratacoes/abc']) {
+      const guard = vi.fn(() => null);
+      const root = rootToken();
+      const res = await createKizunaProxy({ guard })(
+        req('POST', path, { session: expirado(), session_root: root })
+      );
+      expect(res.status).toBe(403);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(await res.json()).toEqual({
+        message: 'A visualização terminou; você voltou para a sua conta. Nada foi salvo.',
+      });
+      // O handler não é alcançado: nada de NextResponse.next nem cookie do root repassado.
+      expect(res.headers.get('x-middleware-next')).toBeNull();
+      expect(res.headers.get('x-middleware-request-cookie')).toBeNull();
+      expect(guard).not.toHaveBeenCalled();
+      expect(res.cookies.get('session')?.value).toBe(root);
+      expect(res.cookies.get('session_root')?.maxAge).toBe(0);
+    }
+  });
+
   it('expirado sem session_root → redirect para /login como hoje', async () => {
     const res = await proxy(req('GET', '/painel', { session: expirado() }));
     expect(res.status).toBe(307);

@@ -339,6 +339,16 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
 
     // VER COMO USUÁRIO = SÓ LEITURA: escrita (API ou server action) fora da allowlist → 403,
     // antes de qualquer outra trava (inclusive o `guard` do projeto).
+    // A visão acabou de expirar e a escrita veio de uma tela renderizada como o alvo: troca os
+    // cookies para o root, mas NÃO executa a escrita como root.
+    if (backToRoot && verComoBloqueia(request.method, pathname)) {
+      return finish(
+        NextResponse.json(
+          { message: 'A visualização terminou; você voltou para a sua conta. Nada foi salvo.' },
+          { status: 403, headers: { 'cache-control': 'no-store' } }
+        )
+      );
+    }
     if (
       resolved.session &&
       ehImpersonada(resolved.session) &&
