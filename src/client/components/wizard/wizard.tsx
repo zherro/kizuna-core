@@ -255,7 +255,10 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
       setPopHeldState(ctx.state);
       goTo(i);
     },
-    url: wz.resourceId && editHref ? editHref(wz.resourceId) : null,
+    // Só quem edita o próprio cadastro troca a URL pela de edição. Na revisão (admin), a URL fica a
+    // da revisão: com a de edição do dono, recarregar abria o anúncio como edição (regressão
+    // 2026-11-29, `/painel/meus-servicos/232` durante a revisão do #232).
+    url: mode !== 'review' && wz.resourceId && editHref ? editHref(wz.resourceId) : null,
   });
   const back = () => history.back(goBack);
   const [done, setDone] = useState(false);
@@ -354,9 +357,7 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
       return;
     }
     if (mode === 'create') {
-      const ok =
-        typeof window === 'undefined' ||
-        window.confirm(messages.wizard.exitConfirm);
+      const ok = typeof window === 'undefined' || window.confirm(messages.wizard.exitConfirm);
       if (!ok) return;
     }
     leave();
@@ -373,10 +374,14 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
           leave();
           return;
         }
-        setDiscardError(exitDraftMessages?.discardError ?? 'Não deu para descartar agora. Tente de novo.');
+        setDiscardError(
+          exitDraftMessages?.discardError ?? 'Não deu para descartar agora. Tente de novo.'
+        );
       })
       .catch(() =>
-        setDiscardError(exitDraftMessages?.discardError ?? 'Não deu para descartar agora. Tente de novo.')
+        setDiscardError(
+          exitDraftMessages?.discardError ?? 'Não deu para descartar agora. Tente de novo.'
+        )
       )
       .finally(() => setDiscarding(false));
   };

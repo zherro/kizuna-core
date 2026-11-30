@@ -15,6 +15,34 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+/** Tipos de `<input>` em que a pessoa NÃO digita (marcar/escolher) — esses podem avançar sozinhos. */
+const NAO_DIGITA = new Set([
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'range',
+  'color',
+  'file',
+  'image',
+]);
+
+/**
+ * A pessoa está digitando num campo agora? Aí o questionário não avança sozinho: um valor que já
+ * vale no meio da digitação ("15" a caminho de "1500") seguia como resposta (regressão
+ * 2026-11-29). Ela toca em "Continuar" quando terminar. Escolha de opção continua avançando.
+ */
+export function isTypingInField(el: Element | null): boolean {
+  if (!el || typeof HTMLElement === 'undefined' || !(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA') return true;
+  if (tag === 'INPUT')
+    return !NAO_DIGITA.has(((el as HTMLInputElement).type || 'text').toLowerCase());
+  return false;
+}
+
 export interface WizardScrollShellProps<S extends Record<string, unknown>> {
   steps: WizardStep<S>[];
   /** index of the step currently driving `canContinue` — also the count of answered steps */
@@ -121,6 +149,8 @@ export function WizardScrollShell<S extends Record<string, unknown>>({
     const t = setTimeout(() => {
       // O "Continuar" do rodapé pode ter avançado nesse meio tempo.
       if (advancingRef.current) return;
+      // Digitando (preço, texto): espera o "Continuar" — não adivinha que a pessoa terminou.
+      if (isTypingInField(document.activeElement)) return;
       advancingRef.current = true;
       onAdvance();
     }, 600);
@@ -248,7 +278,10 @@ export function WizardScrollShell<S extends Record<string, unknown>>({
           innerClassName="flex max-w-2xl items-center justify-end gap-3 px-3 py-3 sm:px-6"
         >
           {onCancel ? (
-            <WizardCancelLink onClick={onCancel} disabled={submitting} className={cn('-ml-1', isLastStep && 'mr-auto')}
+            <WizardCancelLink
+              onClick={onCancel}
+              disabled={submitting}
+              className={cn('-ml-1', isLastStep && 'mr-auto')}
             />
           ) : null}
           {!isLastStep ? (
@@ -267,6 +300,7 @@ export function WizardScrollShell<S extends Record<string, unknown>>({
               }}
               disabled={submitting || !canContinue}
               data-wz-continue
+              className="h-11"
             >
               {submitting ? (
                 'Salvando...'
@@ -280,6 +314,7 @@ export function WizardScrollShell<S extends Record<string, unknown>>({
             <Button
               onClick={onFinish}
               disabled={submitting || !canContinue || Boolean(finishBlocked)}
+              className="h-11"
             >
               {submitting ? (
                 'Salvando...'

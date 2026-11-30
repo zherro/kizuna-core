@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 // O <Wizard> lê os textos do provider de preferências (exitConfirm, rótulos dos passos).
 vi.mock('../../providers/app-preferences-provider', () => ({
@@ -21,6 +21,7 @@ vi.mock('../../../lib/resource-submit', () => ({
 import { defineWizard } from './define-wizard';
 import { Wizard } from './wizard';
 import { layoutStorageKey } from './wizard-layout';
+import { isTypingInField } from './wizard-scroll-shell';
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -71,6 +72,31 @@ const cfg = defineWizard<S>({
   finishHrefByMode: { create: '/done' },
 });
 
+type T = { valor?: string };
+const typed = defineWizard<T>({
+  resource: 'things',
+  steps: ['v', 'd'],
+  registry: {
+    v: {
+      key: 'v',
+      label: 'Valor',
+      canContinue: (c) => Number(c.state.valor ?? 0) > 0,
+      persist: async (c) => {
+        await c.persist({ valor: c.state.valor });
+      },
+      Component: (p) => (
+        <input
+          aria-label="valor"
+          value={p.state.valor ?? ''}
+          onChange={(e) => p.patch({ valor: e.target.value })}
+        />
+      ),
+    },
+    d: { key: 'd', label: 'Passo D', Component: () => <p>conteudo D</p> },
+  },
+  finishHrefByMode: { create: '/done' },
+});
+
 function renderScroll() {
   return render(
     <Wizard<S> config={cfg} mode="create" entities={{}} initialResourceId={null} variant="scroll" />
@@ -91,6 +117,39 @@ describe('<Wizard variant="scroll">', () => {
     });
     // step A's persist ran on advance
     expect(submitResourceMock).toHaveBeenCalled();
+  });
+
+  it('does not auto-advance while the person is typing in a field', async () => {
+    render(
+      <Wizard<T>
+        config={typed}
+        mode="create"
+        entities={{}}
+        initialResourceId={null}
+        variant="scroll"
+      />
+    );
+    const input = screen.getByLabelText('valor') as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: '15' } });
+    // Bem mais que os 600 ms do avanço automático.
+    await act(() => new Promise((r) => setTimeout(r, 1200)));
+    // "15" já vale, mas a pessoa ainda está no campo: o passo seguinte não aparece sozinho.
+    expect(screen.queryByText('conteudo D')).toBeNull();
+    // Ela toca em Continuar quando terminar.
+    fireEvent.click(screen.getByRole('button', { name: /continuar/i }));
+    await waitFor(() => expect(screen.queryByText('conteudo D')).not.toBeNull());
+  });
+
+  it('isTypingInField: campo de texto sim; botão e checkbox não', () => {
+    const text = document.createElement('input');
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    expect(isTypingInField(text)).toBe(true);
+    expect(isTypingInField(document.createElement('textarea'))).toBe(true);
+    expect(isTypingInField(check)).toBe(false);
+    expect(isTypingInField(document.createElement('button'))).toBe(false);
+    expect(isTypingInField(null)).toBe(false);
   });
 
   it('shows Continuar before the last step and Concluir only at the last one', async () => {

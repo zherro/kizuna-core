@@ -22,7 +22,7 @@ export function WizardCancelLink({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'rounded-sm px-1 py-2 text-sm font-medium text-primary underline-offset-4 transition-colors',
+        'inline-flex min-h-11 items-center rounded-sm px-2 text-sm font-medium text-primary underline-offset-4 transition-colors',
         'hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         'disabled:pointer-events-none disabled:opacity-50',
         className

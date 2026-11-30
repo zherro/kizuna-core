@@ -395,7 +395,7 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
                 href={config.createAction.href}
                 gateUserId={config.createGateUserId}
                 gateAction={config.createGateAction}
-                className={cn(buttonVariants({ size: 'sm' }), 'shrink-0')}
+                className={cn(buttonVariants({ size: 'sm' }), 'h-11 shrink-0 sm:h-9')}
               >
                 <Plus className="h-3.5 w-3.5" />
                 {config.createAction.label}
@@ -583,7 +583,7 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
                   ) ? (
                     <Link
                       href={config.secondaryAction.href.replace(/\{(\w+)\}/g, (_, f: string) => encodeURIComponent(String(item[f] ?? '')))}
-                      className={cn(buttonVariants({ size: 'sm', variant: 'outline' }), 'h-8 w-full justify-center text-xs sm:w-auto')}
+                      className={cn(buttonVariants({ size: 'sm', variant: 'outline' }), 'h-11 w-full justify-center text-sm sm:h-9 sm:w-auto')}
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       {config.secondaryAction.label}
@@ -595,7 +595,7 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
                       config.action.variant === 'outline'
                         ? cn(
                             buttonVariants({ size: 'sm', variant: 'outline' }),
-                            'h-10 w-full justify-center text-sm sm:w-auto'
+                            'h-11 w-full justify-center text-sm sm:h-10 sm:w-auto'
                           )
                         : cn(
                             buttonVariants({ size: 'sm' }),

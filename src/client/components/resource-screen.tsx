@@ -76,6 +76,8 @@ export function ResourceScreen({ config }: { config: ResourceScreenConfig }) {
     resource: relationField?.optionsResource ?? '__none__',
     labelField: relationField?.optionsLabelField ?? 'name',
     filter: relationField?.optionsFilter,
+    // Sem campo de relação, nada a buscar (antes saía um GET 404 de `/api/resources/__none__`).
+    enabled: Boolean(relationField?.optionsResource),
   });
 
   const relationLabelField = relationField?.optionsLabelField ?? 'name';

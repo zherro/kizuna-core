@@ -392,7 +392,10 @@ export function createOAuthOneTapHandlers(
 
   async function GET(_request: Request, ctx: RouteContext): Promise<Response> {
     const found = await oneTapProvider(ctx);
-    if (!found) return disabled();
+    // Sem Google configurado é um estado, não um erro: 200 `{ enabled: false }` (o componente já
+    // desiste sem `clientId`). Antes era 404 — e saía um erro no console em toda página.
+    if (!found)
+      return NextResponse.json({ enabled: false }, { headers: { 'Cache-Control': 'no-store' } });
     const nonce = randomToken();
     const res = NextResponse.json(
       { enabled: true, clientId: found.clientId, nonce },

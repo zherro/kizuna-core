@@ -144,7 +144,7 @@ export function WizardShell({
             variant="ghost"
             onClick={onBack}
             disabled={currentStep === 1 || submitting}
-            className={cn(currentStep === 1 && (onCancel ? 'hidden' : 'invisible'))}
+            className={cn('h-11', currentStep === 1 && (onCancel ? 'hidden' : 'invisible'))}
           >
             <ChevronLeft className="mr-1 h-4 w-4" /> Voltar
           </Button>
@@ -152,7 +152,11 @@ export function WizardShell({
         </div>
 
         {isLastStep ? (
-          <Button onClick={onFinish} disabled={submitting || Boolean(finishBlocked)}>
+          <Button
+            className="h-11"
+            onClick={onFinish}
+            disabled={submitting || Boolean(finishBlocked)}
+          >
             {submitting ? (
               'Salvando...'
             ) : (
@@ -162,7 +166,7 @@ export function WizardShell({
             )}
           </Button>
         ) : showContinue ? (
-          <Button onClick={onContinue} disabled={submitting || !canContinue}>
+          <Button className="h-11" onClick={onContinue} disabled={submitting || !canContinue}>
             {submitting ? 'Salvando...' : continueLabel}
             {!submitting ? <ChevronRight className="ml-1 h-4 w-4" /> : null}
           </Button>

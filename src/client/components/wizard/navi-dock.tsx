@@ -62,18 +62,18 @@ export function NaviDock({
           </div>
         </div>
 
-        <div className="mt-3 flex gap-4 text-[11px] text-muted-foreground">
+        <div className="mt-1 flex gap-2 text-[13px] text-muted-foreground">
           <button
             type="button"
             onClick={() => conv.setMinimized(true)}
-            className="inline-flex items-center gap-1 hover:text-foreground"
+            className="inline-flex min-h-11 items-center gap-1 px-1 hover:text-foreground"
           >
             <ChevronDown className="h-3 w-3" /> minimizar
           </button>
           <button
             type="button"
             onClick={() => conv.setPanelOpen(true)}
-            className="inline-flex items-center gap-1 hover:text-foreground"
+            className="inline-flex min-h-11 items-center gap-1 px-1 hover:text-foreground"
           >
             <Maximize2 className="h-3 w-3" /> Ver conversa
           </button>

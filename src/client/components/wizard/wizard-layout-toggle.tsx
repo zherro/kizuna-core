@@ -44,7 +44,7 @@ export function WizardLayoutToggle({
             data-active={active}
             onClick={() => !active && onChange(v)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium transition-colors sm:px-2.5 sm:py-1',
+              'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors sm:min-h-0 sm:min-w-0 sm:px-2.5 sm:py-1',
               active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
             )}
           >
