@@ -68,9 +68,18 @@ export {
   twilioWhatsAppChannel,
   twilioSmsChannel,
   TWILIO_ENV,
+  type TwilioChannel,
   type TwilioChannelOptions,
+  type TwilioStatusResult,
   type TwilioTransport,
 } from './channel/twilio';
+export {
+  ERROS_DESTINATARIO,
+  memoryAddressBook,
+  outraFormaBr,
+  twilioSignatureOk,
+  type WhatsAppAddressBook,
+} from './channel/whatsapp-endereco';
 export type {
   PhoneChannel,
   ChannelCapability,

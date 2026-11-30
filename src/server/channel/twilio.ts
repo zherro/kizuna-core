@@ -5,6 +5,12 @@ import type {
   ChannelSendResult,
   PhoneChannel,
 } from './types';
+import {
+  ERROS_DESTINATARIO,
+  memoryAddressBook,
+  outraFormaBr,
+  type WhatsAppAddressBook,
+} from './whatsapp-endereco';
 
 /**
  * Motor Twilio (WhatsApp e SMS) da porta `PhoneChannel`, pela Messages API
@@ -42,6 +48,13 @@ export const TWILIO_ENV = {
    * (para o Sandbox da Twilio, que não usa o nosso modelo de autenticação). Ignorado em produção.
    */
   whatsappOtpAsText: 'TWILIO_WHATSAPP_OTP_AS_TEXT',
+  /**
+   * URL pública da rota que recebe o status de entrega da Twilio (ex.:
+   * `https://alo.app/api/twilio/status`). Com ela o canal fica sabendo se o WhatsApp entregou: se
+   * não achou o destinatário, manda de novo na outra forma do número (com/sem o 9) e lembra a forma
+   * que deu certo. Sem ela, só a recusa na hora tem nova tentativa.
+   */
+  statusCallbackUrl: 'TWILIO_STATUS_CALLBACK_URL',
 } as const;
 
 export const TWILIO_SMS_OTP_TEXT_DEFAULT =
@@ -59,6 +72,8 @@ export type TwilioChannelOptions = {
   transport: TwilioTransport;
   /** Padrão: `twilio-whatsapp` / `twilio-sms`. */
   name?: string;
+  /** Onde lembrar a forma do número (com/sem o 9) que o WhatsApp entregou. Padrão: memória. */
+  addressBook?: WhatsAppAddressBook;
   env?: () => Env;
   fetch?: typeof fetch;
   timeoutMs?: number;
@@ -75,6 +90,7 @@ type Settings = {
   otpAsText: boolean;
   templates: Record<string, string>;
   smsText: string;
+  statusCallback: string;
 };
 
 const val = (env: Env, key: string) => (env[key] ?? '').trim();
@@ -125,6 +141,7 @@ function readSettings(env: Env, transport: TwilioTransport): Settings {
     templates:
       transport === 'whatsapp' ? parseTemplates(val(env, TWILIO_ENV.whatsappTemplates)) : {},
     smsText: val(env, TWILIO_ENV.smsOtpText) || TWILIO_SMS_OTP_TEXT_DEFAULT,
+    statusCallback: val(env, TWILIO_ENV.statusCallbackUrl),
   };
 }
 
@@ -141,7 +158,29 @@ function sanitize(message: string): string {
   return message.replace(/\+?\d[\d\s().-]{7,}\d/g, '***').slice(0, 300);
 }
 
-export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel {
+type Pendente = {
+  /** Número como a pessoa digitou (chave do caderno de endereços). */
+  phone: string;
+  /** Forma para onde esta mensagem foi. */
+  endereco: string;
+  tentadas: string[];
+  enviar: (to: string) => Promise<ChannelSendResult>;
+  expira: number;
+};
+
+/** O que `handleStatus` fez com o aviso de status da Twilio. */
+export type TwilioStatusResult = 'ignorado' | 'aguardando' | 'lembrado' | 'reenviado' | 'falhou';
+
+export type TwilioChannel = PhoneChannel & {
+  /** Recebe os parâmetros do StatusCallback da Twilio (com a assinatura já conferida). */
+  handleStatus(params: Record<string, string>): Promise<TwilioStatusResult>;
+};
+
+const PENDENTES_MAX = 5000;
+/** Por quanto tempo um aviso ainda vale ser reenviado na outra forma do número. */
+const AVISO_VALIDADE_SEC = 30 * 60;
+
+export function createTwilioChannel(options: TwilioChannelOptions): TwilioChannel {
   const { transport } = options;
   const name = options.name ?? `twilio-${transport}`;
   const getEnv = options.env ?? (() => process.env as Env);
@@ -165,6 +204,7 @@ export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel
   ): Promise<ChannelSendResult> {
     const sender = s.sender!;
     const form = new URLSearchParams({ To: address(to), ...content, ...extra });
+    if (wa && s.statusCallback) form.set('StatusCallback', s.statusCallback);
     if ('service' in sender) form.set('MessagingServiceSid', sender.service);
     else form.set('From', address(toE164(sender.from) ?? sender.from));
 
@@ -193,6 +233,7 @@ export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel
           status: res.status,
           error: `twilio ${res.status}${code ? ` ${code}` : ''}${msg ? `: ${msg}` : ''}`,
           retryable: res.status === 429 || res.status >= 500,
+          ...(code ? { errorCode: code } : {}),
           ...(code === TWILIO_OUTSIDE_WINDOW ? { outsideWindow: true } : {}),
         };
       }
@@ -204,6 +245,7 @@ export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel
           channel: name,
           status: res.status,
           error: `twilio ${status}${code ? ` ${code}` : ''}`,
+          ...(code ? { errorCode: code } : {}),
           ...(code === TWILIO_OUTSIDE_WINDOW ? { outsideWindow: true } : {}),
         };
       }
@@ -234,8 +276,93 @@ export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel
     ...extra,
   });
 
+  const book = options.addressBook ?? memoryAddressBook();
+  /**
+   * Mensagens esperando o status da Twilio (só com `TWILIO_STATUS_CALLBACK_URL`). Em memória: o
+   * aviso tem que voltar para a mesma instância — com várias réplicas, a que não conhece a
+   * mensagem responde `ignorado` e só a troca na hora vale.
+   */
+  const pendentes = new Map<string, Pendente>();
+
+  function guardarPendente(messageId: string, p: Pendente): void {
+    const agora = Date.now();
+    for (const [k, v] of pendentes) if (v.expira < agora) pendentes.delete(k);
+    if (pendentes.size >= PENDENTES_MAX) {
+      const maisVelha = pendentes.keys().next().value;
+      if (maisVelha !== undefined) pendentes.delete(maisVelha);
+    }
+    pendentes.set(messageId, p);
+  }
+
+  /**
+   * WhatsApp: manda na forma que já foi entregue (ou na digitada); se a Twilio recusar na hora
+   * por destinatário, tenta a outra forma (com/sem o 9). Com o aviso de status ligado, guarda a
+   * mensagem para `handleStatus` fazer a troca se a falha vier depois. SMS passa direto.
+   */
+  async function enviarComForma(
+    s: Settings,
+    phone: string,
+    enviar: (to: string) => Promise<ChannelSendResult>,
+    validadeSec: number
+  ): Promise<ChannelSendResult> {
+    if (!wa) return enviar(phone);
+    const conhecida = await book.get(phone).catch(() => null);
+    let endereco = conhecida ?? phone;
+    const tentadas = [endereco];
+    let r = await enviar(endereco);
+    const outra = outraFormaBr(endereco);
+    if (!r.ok && outra && r.errorCode && ERROS_DESTINATARIO.has(r.errorCode)) {
+      console.warn('[channel.twilio] destinatário recusado; tentando a outra forma do número', {
+        errorCode: r.errorCode,
+      });
+      endereco = outra;
+      tentadas.push(outra);
+      r = await enviar(outra);
+    }
+    if (r.ok && r.messageId && s.statusCallback) {
+      guardarPendente(r.messageId, {
+        phone,
+        endereco,
+        tentadas,
+        enviar,
+        expira: Date.now() + Math.max(60, validadeSec) * 1000,
+      });
+    }
+    return r;
+  }
+
   return {
     name,
+
+    async handleStatus(params) {
+      const sid = params.MessageSid ?? params.SmsSid ?? '';
+      const status = params.MessageStatus ?? params.SmsStatus ?? '';
+      const pend = sid ? pendentes.get(sid) : undefined;
+      if (!pend || pend.expira < Date.now()) {
+        if (pend) pendentes.delete(sid);
+        return 'ignorado';
+      }
+      if (status === 'delivered' || status === 'read') {
+        pendentes.delete(sid);
+        await book.remember(pend.phone, pend.endereco).catch(() => undefined);
+        return 'lembrado';
+      }
+      if (status !== 'failed' && status !== 'undelivered') return 'aguardando';
+      pendentes.delete(sid);
+      const outra = outraFormaBr(pend.endereco);
+      const code = Number(params.ErrorCode) || 0;
+      if (!outra || pend.tentadas.includes(outra) || !ERROS_DESTINATARIO.has(code)) return 'falhou';
+      const r = await pend.enviar(outra);
+      if (!r.ok) return 'falhou';
+      if (r.messageId)
+        guardarPendente(r.messageId, {
+          ...pend,
+          endereco: outra,
+          tentadas: [...pend.tentadas, outra],
+        });
+      return 'reenviado';
+    },
+
     isConfigured(capability) {
       return configured(readSettings(getEnv(), transport), capability);
     },
@@ -266,7 +393,12 @@ export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel
                   String(Math.max(1, Math.round(payload.expiresInSec / 60)))
                 ),
             };
-      const r = await post(s, to, content, extra);
+      const r = await enviarComForma(
+        s,
+        to,
+        (addr) => post(s, addr, content, extra),
+        payload.expiresInSec
+      );
       return {
         ok: r.ok,
         provider: name,
@@ -290,17 +422,18 @@ export function createTwilioChannel(options: TwilioChannelOptions): PhoneChannel
               status: 422,
               outsideWindow: true,
             });
-          return post(s, to, { Body: m.text });
+          return enviarComForma(s, to, (addr) => post(s, addr, { Body: m.text }), AVISO_VALIDADE_SEC);
         }
         if (!wa) return fail('sms não usa modelo');
         const contentSid = s.templates[m.name];
         if (!contentSid)
           return fail(`modelo "${m.name}" sem ContentSid em ${TWILIO_ENV.whatsappTemplates}`);
         const vars = Object.fromEntries((m.params ?? []).map((p, i) => [String(i + 1), p]));
-        return post(s, to, {
+        const corpo = {
           ContentSid: contentSid,
           ...(Object.keys(vars).length ? { ContentVariables: JSON.stringify(vars) } : {}),
-        });
+        };
+        return enviarComForma(s, to, (addr) => post(s, addr, corpo), AVISO_VALIDADE_SEC);
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));
       }

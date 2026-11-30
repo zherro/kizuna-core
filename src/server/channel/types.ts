@@ -51,6 +51,8 @@ export type ChannelSendResult = {
   outsideWindow?: boolean;
   /** Falha passageira (429, 5xx, rede): vale tentar de novo mais tarde. */
   retryable?: boolean;
+  /** Código de erro do motor (ex.: 63003 da Twilio), quando ele informa. */
+  errorCode?: number;
 };
 
 /** O que se pede ao canal: `code` = código de acesso (OTP); `message` = aviso/mensagem. */
