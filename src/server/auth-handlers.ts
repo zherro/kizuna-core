@@ -27,6 +27,7 @@ import { purposeAuthHeader } from './session-issue';
 import { checkLockout, recordLoginFailure, clearLoginFailures } from './login-lockout';
 import { safeReportAccountRecreation } from './account/report-recreation';
 import { restaurarRoot } from './ver-como-handlers';
+import { VER_COMO_COOKIE_ROOT } from './ver-como';
 
 export type LoginRequestBody = {
   email?: string;
@@ -559,6 +560,8 @@ export function createLogoutHandler() {
       maxAge: 0,
       secure: process.env.NODE_ENV === 'production',
     });
+    // Um `session_root` que tenha sobrado (visão encerrada fora do fluxo) também sai.
+    response.cookies.set({ name: VER_COMO_COOKIE_ROOT, value: '', path: '/', maxAge: 0 });
 
     return response;
   };

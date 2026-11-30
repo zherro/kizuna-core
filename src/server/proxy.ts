@@ -172,10 +172,22 @@ function decodeExpiredImpersonation(token: string | undefined): ProxySession | n
   }
 }
 
-/** Sessão original do root guardada em `session_root`: válida, root e não impersonada. */
-function decodeRootSession(token: string | undefined): ProxySession | null {
+/**
+ * Sessão original do root guardada em `session_root`: válida, root, não impersonada e do MESMO
+ * root que iniciou a visão (`impersonado_por`) — igual ao `restaurarRoot`.
+ */
+function decodeRootSession(
+  token: string | undefined,
+  impersonadoPor: string | undefined
+): ProxySession | null {
   const root = decodeSession(token);
-  return root && root.is_root === true && !ehImpersonada(root) ? root : null;
+  return root &&
+    root.is_root === true &&
+    !ehImpersonada(root) &&
+    typeof impersonadoPor === 'string' &&
+    root.user_id === impersonadoPor
+    ? root
+    : null;
 }
 
 /** Carimba o fim da visão no log. Nunca bloqueia nem derruba a resposta: erro só vira aviso. */
@@ -264,11 +276,10 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
     // `session_root` — só se a sessão impersonada caiu SÓ por expiração (assinatura conferida) e
     // o `session_root` é uma sessão root válida. Senão segue como sempre (deslogado).
     let backToRoot = false;
-    let rootMaxAge: number | undefined;
     if (!resolved.session && token) {
       const expired = decodeExpiredImpersonation(token);
       const rootToken = expired ? request.cookies.get(VER_COMO_COOKIE_ROOT)?.value : undefined;
-      if (expired && decodeRootSession(rootToken)) {
+      if (expired && decodeRootSession(rootToken, expired.impersonado_por)) {
         const rootResolved = await resolveSession(rootToken);
         if (rootResolved.session?.is_root === true) {
           resolved = {
@@ -277,10 +288,6 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
             refreshedToken: rootResolved.refreshedToken ?? rootToken,
           };
           backToRoot = true;
-          const exp = rootResolved.session.exp;
-          if (typeof exp === 'number') {
-            rootMaxAge = Math.max(0, exp - Math.floor(Date.now() / 1000));
-          }
           if (expired.impersonacao_log_id && hasServiceAccess()) {
             // Sem await: a resposta não espera o log (o `waitUntil` só mantém a invocação viva).
             const ending = endImpersonationLog(expired.impersonacao_log_id);
@@ -308,7 +315,7 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
           sameSite: 'lax',
           path: '/',
           secure: process.env.NODE_ENV === 'production',
-          ...(backToRoot && rootMaxAge !== undefined ? { maxAge: rootMaxAge } : {}),
+          // Sem maxAge (nem na volta ao root): cookie de sessão do navegador, como o do login.
         });
       }
       if (backToRoot) {

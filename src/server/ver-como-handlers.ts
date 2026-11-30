@@ -29,6 +29,13 @@ const MSG_SO_ROOT = 'Só root pode ver como outro usuário.';
 const MSG_CONTA_INVALIDA = 'Conta inválida.';
 const MSG_FALHOU = 'Não foi possível ver como este usuário agora.';
 const MSG_VOLTOU = 'Você voltou para a sua conta.';
+/** Recusas do `fn_auth__ver_como_inicio` (sql/0123) que podem chegar ao usuário como vieram. */
+const RECUSAS_DO_BANCO = new Set([
+  'Só root pode ver como outro usuário.',
+  'Não dá para ver como você mesmo.',
+  'Não dá para ver como outro root.',
+  'Conta não encontrada ou bloqueada.',
+]);
 const MSG_ROOT_INVALIDO = 'Sua sessão de root não vale mais. Entre de novo.';
 const MSG_NAO_IMPERSONANDO = 'Você não está vendo como outro usuário.';
 
@@ -84,10 +91,16 @@ export function createVerComoInicioHandler() {
 
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!res.ok) {
-      // Recusas do banco (ERRCODE 42501 → 403) já vêm com a frase para o usuário.
-      const message =
-        res.status === 403 && typeof data?.message === 'string' ? data.message : MSG_FALHOU;
-      if (res.status !== 403) {
+      // Recusas do banco (ERRCODE 42501 → 403) já vêm com a frase para o usuário — só as da 0123;
+      // qualquer outro 403 (ex.: "permission denied for function …") vira a mensagem genérica.
+      const recusa =
+        res.status === 403 &&
+        typeof data?.message === 'string' &&
+        RECUSAS_DO_BANCO.has(data.message)
+          ? data.message
+          : null;
+      const message = recusa ?? MSG_FALHOU;
+      if (!recusa) {
         console.error('[ver-como.inicio] rpc_error', { status: res.status, data });
       }
       return NextResponse.json({ message }, { status: 403 });

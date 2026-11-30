@@ -192,6 +192,24 @@ describe('início (POST /api/admin/ver-como)', () => {
     expect(cookie(res, 'session')).toBeUndefined();
     expect(cookie(res, 'session_root')).toBeUndefined();
   });
+
+  it('403 do banco que não é uma recusa da 0123 → mensagem genérica', async () => {
+    jar.session = rootToken();
+    serviceRpc.mockResolvedValue(
+      json(
+        { code: '42501', message: 'permission denied for function fn_auth__ver_como_inicio' },
+        403
+      )
+    );
+    const res = await createVerComoInicioHandler()(
+      post('/api/admin/ver-como', { user_id: ALVO_ID })
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      message: 'Não foi possível ver como este usuário agora.',
+    });
+    expect(cookie(res, 'session')).toBeUndefined();
+  });
 });
 
 describe('sair (POST /api/admin/ver-como/sair)', () => {
@@ -303,6 +321,13 @@ describe('logout', () => {
     expect(await res.json()).toEqual({ message: 'Logout realizado com sucesso.' });
     expect(cookie(res, 'session')).toMatchObject({ value: '', maxAge: 0 });
     expect(serviceRpc).not.toHaveBeenCalled();
+  });
+
+  it('normal: apaga também um session_root que tenha sobrado', async () => {
+    jar.session = rootToken();
+    jar.session_root = rootToken();
+    const res = await createLogoutHandler()(post('/api/auth/logout'));
+    expect(cookie(res, 'session_root')).toMatchObject({ value: '', maxAge: 0, path: '/' });
   });
 });
 

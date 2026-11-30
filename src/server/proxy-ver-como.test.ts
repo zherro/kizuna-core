@@ -171,6 +171,8 @@ describe('expiração volta para o root', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('x-middleware-next')).toBe('1');
     expect(res.cookies.get('session')?.value).toBe(root);
+    // Cookie de sessão do navegador, como o do login normal do root (sem maxAge).
+    expect(res.cookies.get('session')?.maxAge).toBeUndefined();
     const rootCookie = res.cookies.get('session_root');
     expect(rootCookie?.value).toBe('');
     expect(rootCookie?.maxAge).toBe(0);
@@ -242,6 +244,17 @@ describe('expiração volta para o root', () => {
       const res = await proxy(req('GET', '/painel', { session: expirado(), session_root: root }));
       expect(res.status).toBe(307);
     }
+    expect(serviceRpc).not.toHaveBeenCalled();
+  });
+
+  it('session_root de outro root (não quem iniciou a visão) não vale', async () => {
+    const outroRoot = rootToken({ user_id: 'root-2' });
+    const res = await proxy(
+      req('GET', '/painel', { session: expirado(), session_root: outroRoot })
+    );
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/login');
+    expect(res.cookies.get('session')?.maxAge).toBe(0);
     expect(serviceRpc).not.toHaveBeenCalled();
   });
 
