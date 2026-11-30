@@ -50,8 +50,9 @@ export function memoryAddressBook(): WhatsAppAddressBook {
  * limite) iam falhar igual na outra forma.
  *   21211 número inválido · 21608 Trial: número não verificado · 21614 não é celular
  *   63003 o canal não achou o endereço · 63024 destinatário inválido · 63015 Sandbox: não entrou
+ *   572002 Trial: destinatário não verificado/não entrou (visto em 2026-11 numa conta trial)
  */
-export const ERROS_DESTINATARIO = new Set([21211, 21608, 21614, 63003, 63015, 63024]);
+export const ERROS_DESTINATARIO = new Set([21211, 21608, 21614, 63003, 63015, 63024, 572002]);
 
 /**
  * Confere o `X-Twilio-Signature` de um webhook: HMAC-SHA1 (chave = Auth Token) da URL exata
