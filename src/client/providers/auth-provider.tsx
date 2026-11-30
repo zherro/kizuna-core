@@ -18,6 +18,8 @@ export interface PublicSession {
   login?: string;
   tenant_type?: string;
   is_root?: boolean;
+  /** Nome do root que está vendo a conta como este usuário (só leitura); ausente fora de impersonação. */
+  impersonado_por_nome?: string;
   perms?: PermissionMap;
 }
 
