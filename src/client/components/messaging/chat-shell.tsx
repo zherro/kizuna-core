@@ -14,14 +14,23 @@ function initialActiveUid(): string | null {
 export function ChatShell({
   renderContextBanner,
   initialItems,
+  initialActiveUid: initialActiveUidProp,
 }: {
   renderContextBanner?: (conversation: ChatConversationSummary) => ReactNode;
   /** 1ª página de conversas lida no servidor: a lista abre sem "carregando". */
   initialItems?: ChatConversationSummary[];
+  /**
+   * Conversa aberta pelo `?c=` lida no servidor. Junto com `initialItems` é obrigatória para o
+   * servidor e o navegador desenharem a mesma coisa (sem ela, o servidor mostrava a lista e o
+   * navegador a conversa — erro de hidratação). Sem `initialItems`, o `?c=` é lido no navegador.
+   */
+  initialActiveUid?: string | null;
 } = {}) {
   const { user } = useAuth();
   const { items, loading, refresh, markReadLocally } = useConversations(initialItems);
-  const [activeUid, setActiveUid] = useState<string | null>(initialActiveUid);
+  const [activeUid, setActiveUid] = useState<string | null>(() =>
+    initialActiveUidProp !== undefined ? initialActiveUidProp : initialActiveUid()
+  );
 
   const active = items.find((x) => x.uid === activeUid) ?? null;
 
