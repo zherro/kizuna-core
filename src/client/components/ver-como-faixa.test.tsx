@@ -37,6 +37,15 @@ describe('VerComoFaixa', () => {
     expect(screen.getByRole('button', { name: 'Voltar para minha conta' })).toBeTruthy();
   });
 
+  it('marca o <html> enquanto impersonado e limpa ao desmontar', () => {
+    mockUseAuth.mockReturnValue({ user: { display_name: 'Ana', impersonado_por_nome: 'Root' } });
+    const { unmount } = render(<VerComoFaixa />);
+    expect(document.documentElement.hasAttribute('data-ver-como')).toBe(true);
+    expect(document.documentElement.style.getPropertyValue('--ver-como-h')).toBe('0px');
+    unmount();
+    expect(document.documentElement.hasAttribute('data-ver-como')).toBe(false);
+  });
+
   it('clique faz POST em sair e vai para o redirect', async () => {
     mockUseAuth.mockReturnValue({ user: { display_name: 'Ana', impersonado_por_nome: 'Root' } });
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ redirect: '/painel/admin' }) });

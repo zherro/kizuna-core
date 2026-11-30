@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '../providers/auth-provider';
 
@@ -11,6 +11,26 @@ import { useAuth } from '../providers/auth-provider';
 export function VerComoFaixa() {
   const { user } = useAuth();
   const [saindo, setSaindo] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const impersonando = Boolean(user?.impersonado_por_nome);
+
+  // Publica a altura da faixa (`--ver-como-h`) e marca o <html> para o CSS do app empurrar
+  // menus fixos/sticky para baixo dela (ver `html[data-ver-como]` no globals.css).
+  useEffect(() => {
+    const el = ref.current;
+    if (!impersonando || !el) return;
+    const root = document.documentElement;
+    const medir = () => root.style.setProperty('--ver-como-h', `${el.offsetHeight}px`);
+    medir();
+    root.setAttribute('data-ver-como', '');
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(medir);
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      root.removeAttribute('data-ver-como');
+      root.style.removeProperty('--ver-como-h');
+    };
+  }, [impersonando]);
 
   if (!user?.impersonado_por_nome) return null;
 
@@ -38,8 +58,9 @@ export function VerComoFaixa() {
 
   return (
     <div
+      ref={ref}
       role="status"
-      className="sticky top-0 z-50 flex items-center justify-between gap-3 bg-warning px-4 py-2 text-sm font-medium text-black shadow-[var(--shadow-soft-1)]"
+      className="sticky top-0 z-[100] flex items-center justify-between gap-3 bg-warning px-4 py-2 text-sm font-medium text-black shadow-[var(--shadow-soft-1)]"
     >
       <span className="min-w-0">
         Você está vendo como <strong className="font-medium underline">{user.display_name}</strong> ·
