@@ -18,8 +18,14 @@ export type UserStatus = {
 /** `ok`: segue · `revoked`: derruba a sessão · `refresh`: relê as permissões e reemite o cookie. */
 export type SessionState = 'ok' | 'revoked' | 'refresh';
 
+/**
+ * `touch: false` = consulta sem registrar o "último acesso" (`last_seen_at`) — usado na sessão do
+ * "ver como usuário" (`sql/0123`), que não pode contar como acesso do alvo.
+ */
+export type StatusFetchOptions = { touch?: boolean };
+
 type Options = {
-  fetchStatus: (userId: string) => Promise<UserStatus>;
+  fetchStatus: (userId: string, opts?: StatusFetchOptions) => Promise<UserStatus>;
   ttlMs?: number;
   now?: () => number;
 };
@@ -59,9 +65,9 @@ export function createSessionRevocationChecker({
   // mesma consulta em vez de cada uma ir ao banco.
   const inFlight = new Map<string, Promise<UserStatus | undefined>>();
 
-  async function load(userId: string): Promise<UserStatus | undefined> {
+  async function load(userId: string, touch: boolean): Promise<UserStatus | undefined> {
     try {
-      const status = await fetchStatus(userId);
+      const status = await fetchStatus(userId, { touch });
       cache.set(userId, { at: now(), status });
       return status;
     } catch {
@@ -72,12 +78,12 @@ export function createSessionRevocationChecker({
   }
 
   /** `undefined` = não deu para consultar agora. */
-  function statusOf(userId: string): Promise<UserStatus | undefined> {
+  function statusOf(userId: string, touch: boolean): Promise<UserStatus | undefined> {
     const hit = cache.get(userId);
     if (hit && now() - hit.at < ttlMs) return Promise.resolve(hit.status);
     let pending = inFlight.get(userId);
     if (!pending) {
-      pending = load(userId);
+      pending = load(userId, touch);
       inFlight.set(userId, pending);
     }
     return pending;
@@ -86,9 +92,10 @@ export function createSessionRevocationChecker({
   async function stateOf(
     userId: string,
     issuedAtSec: number,
-    permsLoadedAtSec: number = issuedAtSec
+    permsLoadedAtSec: number = issuedAtSec,
+    opts: StatusFetchOptions = {}
   ): Promise<SessionState> {
-    const status = await statusOf(userId);
+    const status = await statusOf(userId, opts.touch ?? true);
     if (status === undefined) return 'ok';
     if (status === null || !status.isActive) return 'revoked';
     if (status.sessionsRevokedAt && issuedAtSec * 1000 < Date.parse(status.sessionsRevokedAt)) {
@@ -121,11 +128,18 @@ type SessionStatusJson = {
 
 let rpcMissing = false;
 
-export async function fetchUserStatusViaService(userId: string): Promise<UserStatus> {
+export async function fetchUserStatusViaService(
+  userId: string,
+  opts?: StatusFetchOptions
+): Promise<UserStatus> {
   // `sql/0122`: uma RPC traz bloqueio + revogação + "as permissões mudaram". Banco sem a 0122 cai
-  // na leitura antiga da tabela (sem o refresh de permissões).
+  // na leitura antiga da tabela (sem o refresh de permissões). `p_touch` é da 0123.
   if (!rpcMissing) {
-    const res = await serviceRpc('fn_auth__session_status', { p_user: userId }, 'auth');
+    const res = await serviceRpc(
+      'fn_auth__session_status',
+      { p_user: userId, p_touch: opts?.touch ?? true },
+      'auth'
+    );
     if (res.ok) {
       const row = (await res.json()) as SessionStatusJson;
       if (!row) return null;

@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createSessionRevocationChecker,
+  fetchUserStatusViaService,
   forgetSessionStatus,
   type UserStatus,
 } from './session-revocation';
+
+const serviceRpc = vi.fn();
+vi.mock('../service-db', () => ({
+  serviceRpc: (...args: unknown[]) => serviceRpc(...args),
+  serviceTable: vi.fn(),
+}));
 
 const T0 = Date.parse('2026-09-29T12:00:00Z');
 const issuedHourAgo = T0 / 1000 - 3600;
@@ -94,5 +101,34 @@ describe('session state (0122: refresh de permissões)', () => {
     forgetSessionStatus('u1');
     await checker.stateOf('u1', issuedHourAgo);
     expect(fetchStatus).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('touch (0123: ver como usuário não mexe no last_seen_at)', () => {
+  it('stateOf repassa touch ao fetchStatus (padrão true)', async () => {
+    const { checker, fetchStatus } = checkerWith({ isActive: true, sessionsRevokedAt: null });
+    await checker.stateOf('u1', issuedHourAgo, issuedHourAgo, { touch: false });
+    expect(fetchStatus).toHaveBeenLastCalledWith('u1', { touch: false });
+    checker.forget('u1');
+    await checker.stateOf('u1', issuedHourAgo);
+    expect(fetchStatus).toHaveBeenLastCalledWith('u1', { touch: true });
+  });
+
+  it('fetchUserStatusViaService envia p_touch (padrão true)', async () => {
+    serviceRpc.mockImplementation(
+      async () => new Response(JSON.stringify({ is_active: true }), { status: 200 })
+    );
+    await fetchUserStatusViaService('u1', { touch: false });
+    expect(serviceRpc).toHaveBeenLastCalledWith(
+      'fn_auth__session_status',
+      { p_user: 'u1', p_touch: false },
+      'auth'
+    );
+    await fetchUserStatusViaService('u1');
+    expect(serviceRpc).toHaveBeenLastCalledWith(
+      'fn_auth__session_status',
+      { p_user: 'u1', p_touch: true },
+      'auth'
+    );
   });
 });

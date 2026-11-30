@@ -1,8 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import jwt from 'jsonwebtoken';
 import { checkKizunaEnv, type MissingEnv } from '../lib/env-guard';
-import { hasServiceAccess } from './service-db';
+import { hasServiceAccess, serviceRpc } from './service-db';
 import type { SessionPayload } from './auth';
+import {
+  ehImpersonada,
+  mensagemSoLeitura,
+  VER_COMO_COOKIE_ROOT,
+  verComoBloqueia,
+} from './ver-como';
 import {
   createSessionRevocationChecker,
   DEFAULT_SESSION_STATUS_TTL_MS,
@@ -148,6 +154,44 @@ async function refreshSession(
   }
 }
 
+/**
+ * Sessão do "ver como usuário" que caiu SÓ por expiração: assinatura confere (ignorando `exp`), o
+ * `exp` já passou e tem `impersonado_por`. Qualquer outra falha (assinatura, formato) → null.
+ */
+function decodeExpiredImpersonation(token: string | undefined): ProxySession | null {
+  if (!token) return null;
+  try {
+    const payload = jwt.verify(token, getSecret(), {
+      ignoreExpiration: true,
+    }) as Partial<ProxySession>;
+    const expired = typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now();
+    if (!expired || !payload.user_id || !ehImpersonada(payload)) return null;
+    return { ...payload, iat: payload.iat ?? 0 } as ProxySession;
+  } catch {
+    return null;
+  }
+}
+
+/** Sessão original do root guardada em `session_root`: válida, root e não impersonada. */
+function decodeRootSession(token: string | undefined): ProxySession | null {
+  const root = decodeSession(token);
+  return root && root.is_root === true && !ehImpersonada(root) ? root : null;
+}
+
+/** Carimba o fim da visão no log. Nunca bloqueia nem derruba a resposta: erro só vira aviso. */
+function endImpersonationLog(logId: string): Promise<void> {
+  return Promise.resolve()
+    .then(() =>
+      serviceRpc('fn_auth__ver_como_fim', { p_log_id: logId, p_motivo: 'expirou' }, 'auth')
+    )
+    .then((res) => {
+      if (!res.ok) console.warn(`[proxy] fn_auth__ver_como_fim respondeu ${res.status}.`);
+    })
+    .catch((err: unknown) => {
+      console.warn('[proxy] falha ao encerrar o log do ver como usuário:', err);
+    });
+}
+
 async function resolveSession(token: string | undefined): Promise<ResolvedSession> {
   const decoded = decodeSession(token);
   if (!decoded) return { session: null, stale: Boolean(token) };
@@ -158,10 +202,12 @@ async function resolveSession(token: string | undefined): Promise<ResolvedSessio
     }
     return { session: decoded, stale: false };
   }
+  // Ver como usuário: a consulta não conta como acesso do alvo (`last_seen_at` intocado).
   const state: SessionState = await revocation.stateOf(
     decoded.user_id,
     decoded.iat,
-    typeof decoded.pv === 'number' ? decoded.pv : decoded.iat
+    typeof decoded.pv === 'number' ? decoded.pv : decoded.iat,
+    { touch: !ehImpersonada(decoded) }
   );
   if (state === 'revoked') return { session: null, stale: true };
   if (state === 'refresh') {
@@ -190,7 +236,10 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
   const panelPath = options.panelPath ?? '/painel';
   const sessionCookie = options.sessionCookie ?? 'session';
 
-  return async function proxy(request: NextRequest) {
+  return async function proxy(
+    request: NextRequest,
+    event?: { waitUntil(promise: Promise<unknown>): void }
+  ) {
     const { pathname } = request.nextUrl;
 
     // TRAVA DE AMBIENTE — sem PostgREST + segredo de JWT nada roda.
@@ -209,12 +258,42 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
     }
 
     const token = request.cookies.get(sessionCookie)?.value;
-    const resolved = await resolveSession(token);
+    let resolved = await resolveSession(token);
+
+    // Ver como usuário expirou (30 min, sem renovação): volta para a sessão do root guardada em
+    // `session_root` — só se a sessão impersonada caiu SÓ por expiração (assinatura conferida) e
+    // o `session_root` é uma sessão root válida. Senão segue como sempre (deslogado).
+    let backToRoot = false;
+    let rootMaxAge: number | undefined;
+    if (!resolved.session && token) {
+      const expired = decodeExpiredImpersonation(token);
+      const rootToken = expired ? request.cookies.get(VER_COMO_COOKIE_ROOT)?.value : undefined;
+      if (expired && decodeRootSession(rootToken)) {
+        const rootResolved = await resolveSession(rootToken);
+        if (rootResolved.session?.is_root === true) {
+          resolved = {
+            session: rootResolved.session,
+            stale: false,
+            refreshedToken: rootResolved.refreshedToken ?? rootToken,
+          };
+          backToRoot = true;
+          const exp = rootResolved.session.exp;
+          if (typeof exp === 'number') {
+            rootMaxAge = Math.max(0, exp - Math.floor(Date.now() / 1000));
+          }
+          if (expired.impersonacao_log_id && hasServiceAccess()) {
+            // Sem await: a resposta não espera o log (o `waitUntil` só mantém a invocação viva).
+            const ending = endImpersonationLog(expired.impersonacao_log_id);
+            event?.waitUntil(ending);
+          }
+        }
+      }
+    }
     const authenticated = resolved.session !== null;
 
     // Cookie presente mas sessão inválida/revogada: tira da requisição (esta página já renderiza
-    // deslogada) e apaga no navegador. Permissões relidas: o cookie novo vai nesta requisição e na
-    // resposta.
+    // deslogada) e apaga no navegador. Permissões relidas (ou volta ao root): o cookie novo vai
+    // nesta requisição e na resposta.
     const staleSession = resolved.stale;
     const refreshedToken = resolved.refreshedToken;
 
@@ -229,7 +308,11 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
           sameSite: 'lax',
           path: '/',
           secure: process.env.NODE_ENV === 'production',
+          ...(backToRoot && rootMaxAge !== undefined ? { maxAge: rootMaxAge } : {}),
         });
+      }
+      if (backToRoot) {
+        response.cookies.set({ name: VER_COMO_COOKIE_ROOT, value: '', path: '/', maxAge: 0 });
       }
       return response;
     };
@@ -242,18 +325,36 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
         );
       }
       if (refreshedToken) {
+        const headers = withCookie(request.headers, sessionCookie, refreshedToken);
         return finish(
           NextResponse.next({
-            request: { headers: withCookie(request.headers, sessionCookie, refreshedToken) },
+            request: {
+              headers: backToRoot ? withoutCookie(headers, VER_COMO_COOKIE_ROOT) : headers,
+            },
           })
         );
       }
       return NextResponse.next();
     };
 
+    // VER COMO USUÁRIO = SÓ LEITURA: escrita (API ou server action) fora da allowlist → 403,
+    // antes de qualquer outra trava (inclusive o `guard` do projeto).
+    if (
+      resolved.session &&
+      ehImpersonada(resolved.session) &&
+      verComoBloqueia(request.method, pathname)
+    ) {
+      return finish(
+        NextResponse.json(
+          { message: mensagemSoLeitura(resolved.session.display_name) },
+          { status: 403, headers: { 'cache-control': 'no-store' } }
+        )
+      );
+    }
+
     if (authPages.some((p) => pathname.startsWith(p))) {
       if (authenticated) {
-        return NextResponse.redirect(new URL(panelPath, request.url));
+        return finish(NextResponse.redirect(new URL(panelPath, request.url)));
       }
       return next();
     }
