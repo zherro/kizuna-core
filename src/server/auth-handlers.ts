@@ -26,6 +26,7 @@ import { verifyCaptcha } from './captcha';
 import { purposeAuthHeader } from './session-issue';
 import { checkLockout, recordLoginFailure, clearLoginFailures } from './login-lockout';
 import { safeReportAccountRecreation } from './account/report-recreation';
+import { restaurarRoot } from './ver-como-handlers';
 
 export type LoginRequestBody = {
   email?: string;
@@ -540,9 +541,13 @@ export function createRegisterHandler(
 
 /**
  * Factory para criar handler de LOGOUT.
+ * Durante o "ver como usuário", sair da conta é voltar para a conta do root (`restaurarRoot`).
  */
 export function createLogoutHandler() {
-  return async function handleLogout(_request: Request): Promise<Response> {
+  return async function handleLogout(request: Request): Promise<Response> {
+    const restored = await restaurarRoot(request, 'logout');
+    if (restored.ok) return restored.response;
+
     const response = NextResponse.json({ message: 'Logout realizado com sucesso.' });
 
     response.cookies.set({
@@ -578,6 +583,9 @@ export function createMeHandler() {
         tenant_type: session.tenant_type,
         perms: session.perms,
         is_root: session.is_root,
+        ...(session.impersonado_por_nome
+          ? { impersonado_por_nome: session.impersonado_por_nome }
+          : {}),
       },
     });
   };

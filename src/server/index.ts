@@ -23,6 +23,11 @@ export {
   verComoBloqueia,
   mensagemSoLeitura,
 } from './ver-como';
+export {
+  createVerComoInicioHandler,
+  createVerComoSairHandler,
+  restaurarRoot,
+} from './ver-como-handlers';
 
 export {
   createLoginHandler,
