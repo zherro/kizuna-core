@@ -471,15 +471,18 @@ export function PanelShellBase({
             ) : null}
             {visibleNavigationGroups.map((group, groupIndex) => (
               <div key={`${groupIndex}:${group.title}`} className="space-y-1.5">
-                {/* Título do grupo legível: sem caixa alta espaçada, mínimo de 13 px. */}
-                <p
-                  className={cn(
-                    'font-titulo px-3 text-[0.8125rem] font-medium text-muted-foreground',
-                    collapsed && 'lg:hidden'
-                  )}
-                >
-                  {group.title}
-                </p>
+                {/* Título do grupo legível: sem caixa alta espaçada, mínimo de 13 px. Grupo sem
+                    título (ex.: um atalho sozinho no topo) não ganha linha vazia. */}
+                {group.title ? (
+                  <p
+                    className={cn(
+                      'font-titulo px-3 text-[0.8125rem] font-medium text-muted-foreground',
+                      collapsed && 'lg:hidden'
+                    )}
+                  >
+                    {group.title}
+                  </p>
+                ) : null}
 
                 <div className="space-y-1">
                   {group.items.map((item) => {
@@ -630,10 +633,18 @@ export function PanelShellBase({
           {visibleNavigationGroups.map((group, groupIndex) => {
             const tituloId = `menu-grade-${groupIndex}`;
             return (
-              <section key={`${groupIndex}:${group.title}`} aria-labelledby={tituloId}>
-                <h2 id={tituloId} className="mb-3 font-titulo text-base font-medium text-foreground">
-                  {group.title}
-                </h2>
+              <section
+                key={`${groupIndex}:${group.title}`}
+                aria-labelledby={group.title ? tituloId : undefined}
+              >
+                {group.title ? (
+                  <h2
+                    id={tituloId}
+                    className="mb-3 font-titulo text-base font-medium text-foreground"
+                  >
+                    {group.title}
+                  </h2>
+                ) : null}
                 <ul className="grid grid-cols-4 gap-x-1 gap-y-4">
                   {group.items.map((item) => {
                     const Icon = item.icon;
