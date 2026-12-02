@@ -2,6 +2,7 @@
 // soft-theme: bottom sheet via var(--ui-*) (globals.css) — classic/soft via data-ui-style
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 
@@ -83,9 +84,22 @@ export function ModalPanel({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose, dismissible]);
 
-  if (!open) return null;
+  // Página atrás não rola enquanto o painel está aberto (a roda do mouse fica no painel).
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
 
-  return (
+  if (!open || typeof document === 'undefined') return null;
+
+  // Portal no <body>: quem chama pode estar dentro de um ancestral `sticky`/`transform` (ex.: cartão
+  // lateral do anúncio), que prende o `fixed`/`z-50` num contexto de empilhamento — aí o resto da
+  // página e o cabeçalho do site pintam por cima do painel.
+  return createPortal(
     <div
       ref={overlayRef}
       onClick={(event) => {
@@ -159,6 +173,7 @@ export function ModalPanel({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

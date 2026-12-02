@@ -2,12 +2,13 @@
 
 import type { ReactNode } from 'react';
 import { SelectPopover } from '../ui-better-soft/select-popover';
-import type { WizardRailStep } from './wizard-rail';
+import { railStepStatus, WIZARD_STEP_INCOMPLETE_LABEL, type WizardRailStep } from './wizard-rail';
 
 /**
  * Seletor de passos em popover: o gatilho mostra "Passo N de T" + o rótulo do passo atual, a
- * lista traz todos os passos (✓ nos respondidos). Passo ainda não alcançado fica desabilitado —
- * `furthest` decide (o wizard passa todos em desenvolvimento, para pular direto a qualquer um).
+ * lista traz todos os passos (✓ nos respondidos — ou, com `isComplete` no passo, nos completos;
+ * passo passado e incompleto ganha "○" e o rótulo acessível "incompleto"). Passo ainda não
+ * alcançado fica desabilitado — `furthest` decide (o wizard passa todos em desenvolvimento, para pular direto a qualquer um).
  */
 export function WizardStepSelect({
   steps,
@@ -26,9 +27,19 @@ export function WizardStepSelect({
 }) {
   const options = steps.map((step, index) => {
     const n = index + 1;
+    const status = railStepStatus(n, current, step.complete);
+    const text = `${n}. ${step.label}`;
+    if (status === 'incomplete') {
+      return {
+        value: n,
+        label: `○ ${text}`,
+        ariaLabel: `${text} (${WIZARD_STEP_INCOMPLETE_LABEL})`,
+        disabled: n > furthest,
+      };
+    }
     return {
       value: n,
-      label: `${n < current ? '✓ ' : ''}${n}. ${step.label}`,
+      label: `${status === 'done' ? '✓ ' : ''}${text}`,
       disabled: n > furthest,
     };
   });

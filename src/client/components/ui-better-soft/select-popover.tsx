@@ -10,6 +10,8 @@ export type SelectPopoverOption<T extends number | string = number> = {
   label: string;
   /** Opção visível mas não escolhível (ex.: passo do wizard ainda não alcançado). */
   disabled?: boolean;
+  /** Rótulo acessível no lugar do texto visível (opcional; ex.: "2. Seus dados (incompleto)"). */
+  ariaLabel?: string;
 };
 
 type SelectPopoverProps<T extends number | string> = {
@@ -139,6 +141,7 @@ export function SelectPopover<T extends number | string = number>({
             type="button"
             role="option"
             aria-selected={option.value === value}
+            aria-label={option.ariaLabel}
             disabled={option.disabled}
             onClick={() => {
               onChange(option.value);

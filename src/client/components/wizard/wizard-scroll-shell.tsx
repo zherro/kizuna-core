@@ -6,6 +6,7 @@ import { cn } from '../../../lib/utils';
 import { Button } from '../ui/button';
 import { BottomBar } from '../ui-better-soft/bottom-bar';
 import { WizardTopBar } from './wizard-top-bar';
+import { WIZARD_STEP_INCOMPLETE_LABEL, type WizardRailStep } from './wizard-rail';
 import { WizardLayoutContext } from './wizard-layout';
 import type { WizardStep } from './types';
 import { WizardCancelLink } from './wizard-cancel-link';
@@ -45,6 +46,11 @@ export function isTypingInField(el: Element | null): boolean {
 
 export interface WizardScrollShellProps<S extends Record<string, unknown>> {
   steps: WizardStep<S>[];
+  /**
+   * Rótulo + `complete` (de `WizardStep.isComplete`) de cada passo, na ordem de `steps`. Ausente
+   * (ou sem `complete`): ✓ pela posição, como sempre.
+   */
+  railSteps?: WizardRailStep[];
   /** index of the step currently driving `canContinue` — also the count of answered steps */
   currentIndex: number;
   /** wizard state — only used to reset the auto-reveal grace delay whenever it changes (see
@@ -84,6 +90,7 @@ export interface WizardScrollShellProps<S extends Record<string, unknown>> {
  */
 export function WizardScrollShell<S extends Record<string, unknown>>({
   steps,
+  railSteps,
   currentIndex,
   state,
   canContinue,
@@ -194,7 +201,7 @@ export function WizardScrollShell<S extends Record<string, unknown>>({
         )}
       >
         <WizardTopBar
-          steps={steps}
+          steps={railSteps ?? steps}
           current={revealCount}
           furthest={revealCount}
           progress={answeredPct}
@@ -248,9 +255,19 @@ export function WizardScrollShell<S extends Record<string, unknown>>({
                         className="wz-scroll-summary flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm"
                         aria-expanded={open}
                       >
-                        <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-primary-foreground">
-                          <Check className="h-3 w-3" />
-                        </span>
+                        {railSteps?.[index]?.complete === false ? (
+                          <span
+                            role="img"
+                            aria-label={WIZARD_STEP_INCOMPLETE_LABEL}
+                            title="Incompleto"
+                            data-wz-step-status="incomplete"
+                            className="h-5 w-5 rounded-full border border-dashed border-muted-foreground/60"
+                          />
+                        ) : (
+                          <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-primary-foreground">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
                         <span className="flex-1 font-medium text-foreground">{step.label}</span>
                         <ChevronDown
                           className={cn(

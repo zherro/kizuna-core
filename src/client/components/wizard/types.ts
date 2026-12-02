@@ -60,6 +60,13 @@ export interface WizardStep<S = Record<string, unknown>> {
   required?: boolean;
   enabled?: boolean | ((ctx: WizardStepContext<S>) => boolean);
   canContinue?: (ctx: WizardStepContext<S>) => boolean;
+  /**
+   * Opcional: o passo está completo (pelo conteúdo, não pela posição)? Sem ele, o rail/seletor dá
+   * ✓ a todo passo antes do atual (comportamento de sempre). Com ele, ✓ só quando `true`; passo já
+   * passado e `false` ganha um marcador neutro ("incompleto") no lugar do ✓. Não trava o avanço —
+   * isso é `canContinue`. Ex.: um passo pulado pelo seletor com um campo obrigatório vazio.
+   */
+  isComplete?: (ctx: WizardStepContext<S>) => boolean;
   persist?: (ctx: WizardStepContext<S>) => Promise<void>;
   assist?: boolean;
   /** Clicar numa tag de sugestão da Naví neste passo (não a multi-seleção, não "Pode seguir")
