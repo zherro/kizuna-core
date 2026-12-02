@@ -185,6 +185,7 @@ a materializa num projeto e mantém projeto ↔ core alinhados. Ver **`docs/come
   (`GeminiProvider` real; `openai`/`claude` = `NotImplementedProvider`), `runSkill` orchestrator
   (context toggle + rate limit + graceful degradation via `AiUnavailableError` → route returns
   503 `{ fallback, reason }`). Skills live in the consuming app.
+  `setSkillRunner(runner | null)`: the app replaces the `runSkill` pipeline with its own (vendor, limits, log).
 - `@kizuna/core/client/components/ai-assistant`: `AiAssistantConfigPage` (+ `AiAssistantConfigPageProps`,
   `AiAssistantConfigValue`) — provider/model/contexts config form; core does NOT touch
   `system_config`, takes `value` + `onSave` by prop.
@@ -202,6 +203,11 @@ a materializa num projeto e mantém projeto ↔ core alinhados. Ver **`docs/come
 - `@kizuna/core/client/hooks/use-current-position`: `useCurrentPosition()` →
   `{ status: 'idle'|'asking'|'granted'|'denied'|'unavailable', position, request }` (+ types
   `PositionStatus`, `CurrentPosition`); position only on `request()`, in memory only.
+- `@kizuna/core/client/hooks/use-email-code`: `useEmailCode({ requestUrl?, verifyUrl?, onUnauthorized?,
+  initiallyVerified? })` → `{ requested, verified, resendIn, sending, verifying, error, request, verify,
+  clearError }` (+ `EMAIL_CODE_RESEND_KEY`, `EMAIL_CODE_RESEND_SECONDS`, types `UseEmailCode`,
+  `UseEmailCodeOptions`) — lógica da confirmação de e-mail por código (espera de reenvio no
+  localStorage), sem visual; `EmailVerificationPage` usa, e o app pode desenhar a sua por cima.
 - `@kizuna/core/client/components/content`: `ArticleLayout`, `ArticleHeader` (`formatDateBR`),
   `ArticleBody`, `ArticleCredits`, `FactSheet`, `QuickActions`, `LocationMap`, `DirectionsCard`
   (+ types `ArticleLayoutProps`, `ArticleHeaderProps`, `FactRow`, `QuickAction`, `DirectionsCardProps`).
