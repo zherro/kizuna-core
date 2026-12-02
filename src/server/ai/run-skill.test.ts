@@ -7,7 +7,7 @@ vi.mock('./provider/resolve', () => ({
   resolveProvider: async () => ({ id: 'gemini', generateStructured }),
 }));
 
-import { registerSkill, runSkill } from './index';
+import { registerSkill, runSkill, setSkillRunner } from './index';
 
 const skill = {
   key: 'demo',
@@ -73,5 +73,24 @@ describe('runSkill', () => {
       reason: 'transient',
       retryAfterSec: 5,
     });
+  });
+
+  it('com executor do app registrado, delega a ele e não toca no provedor', async () => {
+    const runner = vi.fn(async () => ({ output: 'app', provider: 'p', model: 'm', usage: null }));
+    const ctx = { userId: 'u', tenantId: 't' };
+    setSkillRunner(runner);
+    try {
+      const r = await runSkill('demo', { q: 1 }, ctx, { temperature: 0.6 });
+      expect(r.output).toBe('app');
+      expect(runner).toHaveBeenCalledWith(skill, { q: 1 }, ctx, { temperature: 0.6 });
+      expect(generateStructured).not.toHaveBeenCalled();
+      await expect(runSkill('zzz', {}, ctx)).rejects.toThrow(/zzz/);
+      expect(runner).toHaveBeenCalledTimes(1);
+    } finally {
+      setSkillRunner(null);
+    }
+    readSystemConfig.mockResolvedValue({});
+    generateStructured.mockResolvedValue({ x: 7 });
+    expect((await runSkill('demo', {}, ctx)).output).toEqual({ clean: 7 });
   });
 });

@@ -3,7 +3,7 @@ import { checkRateLimit } from './rate-limit';
 import { readSystemConfig } from './system-config';
 import { resolveProvider } from './provider/resolve';
 import type { AiUsage } from './provider/types';
-import { getSkill, type AiSkillContext } from './skill';
+import { getSkill, type AiSkill, type AiSkillContext } from './skill';
 
 /**
  * Orquestrador: resolve a skill, checa o toggle de contexto e o rate limit,
@@ -26,6 +26,26 @@ export interface RunSkillResult<O> {
   durationMs?: number;
 }
 
+/**
+ * Executor do app no lugar do pipeline daqui: recebe a skill já encontrada e cuida do resto (toggle
+ * de contexto, rate limit, provedor, validação e registro). Não pode chamar `runSkill` de volta.
+ */
+export type SkillRunner = (
+  skill: AiSkill,
+  input: unknown,
+  ctx: AiSkillContext,
+  opts?: RunSkillOptions
+) => Promise<RunSkillResult<unknown>>;
+
+/** Em `globalThis`: o Next pode ter mais de uma cópia deste módulo no mesmo processo. */
+const RUNNER_KEY = Symbol.for('@kizuna/core/ai/skill-runner');
+const runnerStore = globalThis as unknown as Record<symbol, SkillRunner | null | undefined>;
+
+/** Registra o executor do app. `null` volta ao comportamento padrão (Gemini/Claude daqui). */
+export function setSkillRunner(runner: SkillRunner | null): void {
+  runnerStore[RUNNER_KEY] = runner;
+}
+
 export async function runSkill<I, O>(
   skillKey: string,
   input: I,
@@ -36,6 +56,9 @@ export async function runSkill<I, O>(
   if (!skill) {
     throw new AiUnavailableError(`skill "${skillKey}" não registrada.`, { reason: 'blocked' });
   }
+
+  const runner = runnerStore[RUNNER_KEY];
+  if (runner) return (await runner(skill, input, ctx, opts)) as RunSkillResult<O>;
 
   const contexts = await readSystemConfig<Record<string, boolean>>('ai_assistant.contexts');
   if (contexts?.[skill.context] === false) {
