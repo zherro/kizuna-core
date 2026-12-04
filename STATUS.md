@@ -74,7 +74,8 @@ a materializa num projeto e mantém projeto ↔ core alinhados. Ver **`docs/come
     `agenda_booking_preferences` / `agenda_notification_preferences`; the `agenda` plugin v1.1.0 owns
     them, a consuming project spreads `resourceAgendaConfig` into its `postgrestResources`).
 - `@kizuna/core/client/components/agenda-config/*`: `AgendaConfigPage` (tenant agenda
-  configuration screen — schedule list + booking rules + notification preferences),
+  configuration screen — schedule list + booking rules + notification preferences; `timezone?`
+  = zone given to new schedules, default `America/Sao_Paulo`),
   `useAgendaSchedules`, `ScheduleSheet`, `ScheduleForm`, `ScheduleCard`, `SchedulesEmptyState`,
   and pure helpers `summarizeSchedule` / `suggestScheduleName` / `validateSchedule` /
   `crossesMidnight` / `hmToMinutes`. Backed by the `agenda` plugin v1.1.0.
@@ -203,6 +204,8 @@ a materializa num projeto e mantém projeto ↔ core alinhados. Ver **`docs/come
 - `@kizuna/core/client/hooks/use-current-position`: `useCurrentPosition()` →
   `{ status: 'idle'|'asking'|'granted'|'denied'|'unavailable', position, request }` (+ types
   `PositionStatus`, `CurrentPosition`); position only on `request()`, in memory only.
+- `@kizuna/core/client/lib/ao-sair`: `registrarAoSair({ podeSair?, limpar? })` — gancho chamado por
+  `logout()` (segura a saída e/ou apaga o que o app guardou no aparelho); excluir a conta só limpa.
 - `@kizuna/core/client/hooks/use-email-code`: `useEmailCode({ requestUrl?, verifyUrl?, onUnauthorized?,
   initiallyVerified? })` → `{ requested, verified, resendIn, sending, verifying, error, request, verify,
   clearError }` (+ `EMAIL_CODE_RESEND_KEY`, `EMAIL_CODE_RESEND_SECONDS`, types `UseEmailCode`,

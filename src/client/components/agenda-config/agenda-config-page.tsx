@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { CalendarClock, Plus, SlidersHorizontal, Bell } from 'lucide-react';
-import { PageHeader } from '../ui-better-soft/headers/page-header';
-import { BsButton } from '../ui-better-soft/buttons/bs-button';
+import { PAGE_HEADER_ACTION_CLASS, PageHeader } from '../ui-better-soft/headers/page-header';
 import { ConfirmDialog } from '../ui-better-soft/overlay/confirm-dialog';
+import { Button } from '../ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useAgendaSchedules } from './use-agenda-schedules';
 import { ScheduleCard } from './schedule-card';
@@ -20,9 +20,9 @@ const DEFAULT_TZ = 'America/Sao_Paulo';
  * `/painel/agenda/horarios` — the tenant's agenda configuration. A list of named weekly
  * schedules (each edited in a side Sheet) plus the two per-tenant singletons: general booking
  * rules and agenda notification preferences. Ships from the `agenda` plugin; a consuming
- * project just re-exports it from its route file.
+ * project just re-exports it from its route file. `timezone` is given to schedules created here.
  */
-export function AgendaConfigPage() {
+export function AgendaConfigPage({ timezone = DEFAULT_TZ }: Readonly<{ timezone?: string }> = {}) {
   const {
     schedules,
     loading,
@@ -55,7 +55,10 @@ export function AgendaConfigPage() {
         backHref="/painel/agenda"
         actions={
           activeTab === 'horarios' && schedules.length > 0 ? (
-            <BsButton label="Novo horário" icon={Plus} onClick={openCreate} />
+            <Button type="button" onClick={openCreate} className={PAGE_HEADER_ACTION_CLASS}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">Novo horário</span>
+            </Button>
           ) : undefined
         }
       />
@@ -127,7 +130,7 @@ export function AgendaConfigPage() {
         open={sheetOpen}
         editing={editing}
         saving={saving}
-        timezone={DEFAULT_TZ}
+        timezone={timezone}
         onClose={() => setSheetOpen(false)}
         onSubmit={saveSchedule}
       />

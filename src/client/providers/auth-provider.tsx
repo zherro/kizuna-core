@@ -10,7 +10,9 @@ import {
   useState,
 } from 'react';
 import type { PermissionMap } from '../../types/auth';
+import { toast } from 'sonner';
 import { GoogleOneTap } from '../components/auth/google-one-tap';
+import { limparAoSair, podeSairDaConta } from '../lib/ao-sair';
 
 export interface PublicSession {
   user_id: string;
@@ -165,7 +167,14 @@ export function AuthProvider({
   }, []);
 
   const logout = useCallback(async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    if (!(await podeSairDaConta())) return;
+    const res = await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
+    if (!res) {
+      // sem resposta, o cookie da sessão continua: dizer que saiu seria mentira
+      toast.error('Não deu para sair da conta agora. Confira a internet e tente de novo.');
+      return;
+    }
+    await limparAoSair();
     // Hard redirect on purpose: a client-side router.push() re-renders the tree with
     // user=null while still on the old /painel/* route, and panel-shell's
     // checkPagePermission() hits notFound() before the navigation lands — the user gets

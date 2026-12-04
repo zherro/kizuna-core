@@ -46,6 +46,10 @@ Client side: `AuthProvider` (wraps the app, takes `initialUser` from `getSession
 no state wiring; a project either extends them or writes its own page calling
 `POST /api/auth/login` + `useAuth().setUser(data.user)`.
 
+App que guarda dados da pessoa no aparelho (IndexedDB, caches) registra
+`registrarAoSair({ podeSair, limpar })` de `@kizuna/core/client/lib/ao-sair`: `logout()` pergunta a
+`podeSair` (pode segurar a saída) e chama `limpar` depois que a sessão acabou; excluir a conta só limpa.
+
 ## Recuperar senha
 
 `@kizuna/core/server/password-reset` → `createForgotPasswordHandler(pgrstRpc, opts?)` e
