@@ -150,7 +150,7 @@ export const resourceServices: Record<string, ResourceConfig> = {
     table: 'service_addresses',
     returnRepresentation: true,
     select:
-      'id,service_id,label,zip_code,street,number,complement,neighborhood,city,state,city_ibge,latitude,longitude,place_id,is_primary,active,created_at,updated_at',
+      'id,service_id,label,zip_code,street,number,complement,neighborhood,city,state,city_ibge,latitude,longitude,place_id,is_primary,show_exact,active,created_at,updated_at',
     primaryKey: 'id',
     defaultOrder: 'created_at',
     searchableColumns: [],
@@ -185,6 +185,8 @@ export const resourceServices: Record<string, ResourceConfig> = {
         longitude: coord(input.longitude),
         place_id: text(input.placeId ?? input.place_id),
         is_primary: parseActive(input.isPrimary ?? input.is_primary ?? false),
+        // E-38: "mostrar o endereço exato" — padrão desligado; só vale p/ lugar de atendimento.
+        show_exact: parseActive(input.showExact ?? input.show_exact ?? false),
         active: parseActive(input.active ?? true),
       };
     },
@@ -206,9 +208,45 @@ export const resourceServices: Record<string, ResourceConfig> = {
         longitude: coord(record.longitude),
         placeId: record.place_id ?? null,
         isPrimary: parseActive(record.is_primary),
+        showExact: parseActive(record.show_exact),
         active: parseActive(record.active),
         createdAt: record.created_at ?? record.createdAt,
         updatedAt: record.updated_at ?? record.updatedAt,
+      };
+    },
+  },
+  // Leitura PÚBLICA dos endereços (E-38): a view `service_addresses_public` (services 0020) aplica a
+  // regra no banco — rua, número, CEP, nome do local e ponto só saem para "lugar de atendimento"
+  // com `show_exact`. Somente leitura; escrever é no recurso `service_addresses` (dono/moderação).
+  service_addresses_public: {
+    schema: 'public',
+    table: 'service_addresses_public',
+    listRequiresAuth: false,
+    select:
+      'id,service_id,label,zip_code,street,number,complement,neighborhood,city,state,city_ibge,latitude,longitude,is_primary,show_exact,active',
+    primaryKey: 'id',
+    defaultOrder: 'id',
+    searchableColumns: [],
+    maxPageSize: 50,
+    mapOutput: (record) => {
+      const coord = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+      return {
+        id: String(record.id ?? ''),
+        serviceId: record.service_id != null ? String(record.service_id) : '',
+        label: record.label ?? '',
+        zipCode: record.zip_code ?? '',
+        street: record.street ?? '',
+        number: record.number ?? '',
+        complement: record.complement ?? '',
+        neighborhood: record.neighborhood ?? '',
+        city: record.city ?? '',
+        state: record.state ?? '',
+        cityIbge: record.city_ibge ?? null,
+        latitude: coord(record.latitude),
+        longitude: coord(record.longitude),
+        isPrimary: parseActive(record.is_primary),
+        showExact: parseActive(record.show_exact),
+        active: parseActive(record.active),
       };
     },
   },

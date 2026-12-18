@@ -19,6 +19,19 @@ export function ServiceLocationSection({
 }) {
   if (!location) return null;
   const { address, lat, lng, label } = location;
+  // E-38: sem "endereço exato" só há bairro e cidade — nada de mapa, rota nem "Como chegar".
+  if (location.exact === false) {
+    if (!address) return null;
+    return (
+      <section className="mt-10 border-t border-border pt-8" data-testid="service-area-section">
+        <h2 className="flex items-center gap-3 font-display text-xl font-black tracking-tight">
+          <span className="h-5 w-1 shrink-0 rounded-full" style={{ backgroundImage: hueGradient(hue) }} />
+          Onde atende
+        </h2>
+        <p className="mt-4 text-sm text-muted-foreground">Atende em {address}.</p>
+      </section>
+    );
+  }
   const destination = lat != null && lng != null ? { lat, lng } : null;
 
   return (

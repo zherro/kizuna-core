@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { resourceServices } from './services';
 
 describe('resourceServices', () => {
-  it('expõe as seis chaves', () => {
+  it('expõe as sete chaves', () => {
     expect(Object.keys(resourceServices).sort()).toEqual([
       'category_service_facets',
       'category_service_stats',
       'service_addresses',
+      'service_addresses_public',
       'service_categories_sub',
       'service_moderations',
       'services',

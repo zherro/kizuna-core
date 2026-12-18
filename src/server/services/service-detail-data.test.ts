@@ -315,10 +315,10 @@ describe('fetchTagRails: vinculados por extras.local_ref', () => {
 
 type Row = { id: string; uid: string; title: string; extras?: Record<string, unknown> };
 
-/** PostgREST falso: responde `services` (por codigo em lote ou uid em lote) e `service_addresses`. */
+/** PostgREST falso: responde `services` (por codigo em lote ou uid em lote) e `service_addresses_public`. */
 function fakeDb(rows: Row[], addresses: Record<string, unknown[]> = {}) {
   serverFetchResource.mockImplementation(async (resource: string, filters: Record<string, string> = {}, opts?: { where?: Record<string, string> }) => {
-    if (resource === 'service_addresses') return addresses[filters.service_id] ?? [];
+    if (resource === 'service_addresses_public') return addresses[filters.service_id] ?? [];
     const inList = (v: string) => v.slice(4, -1).split(',');
     const codigo = opts?.where?.['extras->>codigo'];
     if (codigo) return rows.filter((r) => inList(codigo).includes(String(r.extras?.codigo)));
@@ -332,7 +332,7 @@ const servicesCalls = () => serverFetchResource.mock.calls.filter((c) => c[0] ==
 const cuiabaCity = { ibge: '5103403', name: 'Cuiabá', state: 'MT', stateName: 'Mato Grosso' };
 const addrCuiaba = [
   { cityIbge: '5108402', city: 'Várzea Grande', state: 'MT', street: 'Rua B', isPrimary: false },
-  { cityIbge: '5103403', city: 'Cuiabá', state: 'MT', street: 'Av. A', number: '10', isPrimary: true },
+  { cityIbge: '5103403', city: 'Cuiabá', state: 'MT', street: 'Av. A', number: '10', isPrimary: true, showExact: true },
 ];
 
 const U2 = 'dfb6753c-1495-43ca-94ab-907eb1dd9273';

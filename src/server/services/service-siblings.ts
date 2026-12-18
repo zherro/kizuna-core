@@ -62,7 +62,7 @@ export async function fetchServiceSiblings(
     if (others.length === 0) return [];
 
     const addresses = await serverFetchResource<SiblingAddress>(
-      'service_addresses',
+      'service_addresses_public',
       { active: 'true' },
       {
         auth: null,
