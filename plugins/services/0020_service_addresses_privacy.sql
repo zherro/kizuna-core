@@ -97,7 +97,7 @@ GRANT SELECT ON TABLE public.service_addresses_public TO anon, auth_user;
 -- 4) Registro do plugin
 -- =========================================================================
 INSERT INTO auth.plugin_registry (name, version)
-VALUES ('services', '1.3.0')
+VALUES ('services', '1.11.0')
 ON CONFLICT (name) DO UPDATE SET version = EXCLUDED.version;
 
 NOTIFY pgrst, 'reload schema';

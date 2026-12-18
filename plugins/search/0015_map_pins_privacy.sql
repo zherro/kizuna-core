@@ -188,7 +188,7 @@ GRANT EXECUTE ON FUNCTION public.fn_map_place(uuid)
   TO anon, auth_user;
 
 INSERT INTO auth.plugin_registry (name, version)
-VALUES ('search', '1.12.0')
+VALUES ('search', '1.14.0')
 ON CONFLICT (name) DO UPDATE SET version = EXCLUDED.version;
 
 NOTIFY pgrst, 'reload schema';
