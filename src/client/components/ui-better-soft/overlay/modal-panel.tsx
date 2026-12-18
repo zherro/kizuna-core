@@ -3,8 +3,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
+import { CloseButton } from '../../ui/close-button';
 
 type ModalPanelProps = {
   open: boolean;
@@ -148,14 +148,7 @@ export function ModalPanel({
                 <p className="mt-1 text-sm text-muted-foreground">{description}</p>
               ) : null}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Fechar"
-              className="-m-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <CloseButton onClick={onClose} className="-my-1.5 -mr-1.5" />
           </div>
         ) : null}
 

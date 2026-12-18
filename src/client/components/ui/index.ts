@@ -1,4 +1,5 @@
 export { Button, buttonVariants } from './button';
+export { CloseButton } from './close-button';
 export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './card';
 export { Input } from './input';
 export { PasswordInput } from './password-input';

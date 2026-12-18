@@ -10,6 +10,7 @@ import {
   LocateFixed,
   Check,
 } from 'lucide-react';
+import { CloseButton } from './ui/close-button';
 import { useUserLocation, type UserLocation } from '../hooks/use-user-location';
 import { useViewingCity, useViewingCityConfirm } from './viewing-city';
 
@@ -326,14 +327,7 @@ export function LocationModal({ open, onClose }: LocationModalProps) {
               Assim mostramos os serviços perto de você.
             </p>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Fechar"
-            className="lm-btn -mr-2 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
-            style={{ background: 'color-mix(in oklab, var(--foreground) 6%, transparent)' }}
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <CloseButton onClick={onClose} className="-mr-2 -mt-1" />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">

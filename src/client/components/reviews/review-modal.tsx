@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Loader2, X } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { ModalPanel } from '../ui-better-soft/overlay/modal-panel';
+import { CloseButton } from '../ui/close-button';
 import { Textarea } from '../ui/textarea';
 import { useAuth } from '../../providers/auth-provider';
 import { RatingInput } from './rating-input';
@@ -122,14 +123,7 @@ export function ReviewModal({
             <h2 className="text-xl font-bold leading-tight">{heading}</h2>
             {subtitle ? <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p> : null}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent"
-          >
-            <X className="h-5 w-5" aria-hidden />
-          </button>
+          <CloseButton onClick={onClose} className="-mr-2 -mt-2" />
         </div>
 
         {unauthorized ? (

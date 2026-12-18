@@ -10,8 +10,9 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react';
-import { ChevronRight, LogOut, UserRound, X } from 'lucide-react';
+import { ChevronRight, LogOut, UserRound } from 'lucide-react';
 import { buttonVariants } from './ui/button';
+import { CloseButton } from './ui/close-button';
 import { useAuth } from '../providers/auth-provider';
 import { avatarImgProps, useUserAvatarUrl } from '../hooks/use-user-avatar-url';
 import { HIDE_WHEN_IMMERSIVE } from '../hooks/use-immersive-mode';
@@ -389,17 +390,11 @@ export function PanelShellBase({
                 )}
               </Link>
 
-              <button
-                type="button"
+              <CloseButton
                 aria-label="Fechar menu lateral"
-                className={cn(
-                  buttonVariants({ variant: 'ghost', size: 'icon' }),
-                  'shrink-0 rounded-xl bg-danger/10 text-danger hover:bg-danger/20 lg:hidden'
-                )}
+                className="lg:hidden"
                 onClick={() => setMobileOpen(false)}
-              >
-                <X className="h-4 w-4" />
-              </button>
+              />
             </div>
 
             {branding.logo ? <div className="mt-4 h-px bg-border" /> : null}
@@ -570,14 +565,7 @@ export function PanelShellBase({
       >
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-background/95 px-4 py-2 shadow-sm backdrop-blur">
           <p className="font-titulo text-lg font-medium">Menu</p>
-          <button
-            type="button"
-            aria-label="Fechar menu"
-            onClick={() => setMobileOpen(false)}
-            className="grid size-11 place-items-center rounded-full bg-muted/70 text-foreground transition hover:bg-accent"
-          >
-            <X className="size-5" aria-hidden />
-          </button>
+          <CloseButton aria-label="Fechar menu" onClick={() => setMobileOpen(false)} />
         </div>
 
         <div className="flex flex-col gap-7 px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">

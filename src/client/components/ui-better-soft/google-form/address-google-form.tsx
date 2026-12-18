@@ -3,9 +3,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { Crosshair, Loader2, MapPin, Navigation, Plus, Search, X } from 'lucide-react';
+import { Crosshair, Loader2, MapPin, Navigation, Plus, Search } from 'lucide-react';
 
 import { cn } from '../../../../lib/utils';
+import { CloseButton } from '../../ui/close-button';
 import { SearchableSelect, type SelectOption } from '../../ui/searchable-select';
 
 // ============================================================
@@ -1016,14 +1017,7 @@ function EditAddressDrawer({
             <h2 className="text-base font-semibold text-foreground">{title}</h2>
             <p className="text-xs text-muted-foreground">{subtitle}</p>
           </div>
-          <button
-            type="button"
-            aria-label="Fechar"
-            onClick={onClose}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <CloseButton onClick={onClose} />
         </header>
         <div
           // Campo focado perto do rodapé (cidade/UF abrem a lista para baixo; no celular o teclado sobe):
@@ -1332,20 +1326,7 @@ function SearchDrawer({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="
-              flex h-8 w-8
-              items-center justify-center
-              rounded-[var(--ui-radius-control,0.5rem)]
-              text-muted-foreground
-              hover:bg-muted
-              hover:text-foreground
-            "
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         {/* CONTENT */}

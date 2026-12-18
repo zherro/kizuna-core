@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Minus, Plus, X } from 'lucide-react';
+import { Minus, Plus } from 'lucide-react';
+import { CloseButton } from '../../ui/close-button';
 
 const OUTPUT_SIZE = 512;
 const MAX_ZOOM = 4;
@@ -199,14 +200,7 @@ export function AvatarCropper({ file, onCancel, onConfirm }: Props) {
       <div className="w-full max-w-md overflow-hidden rounded-t-[var(--ui-radius-sheet-top,1rem)] bg-card shadow-xl sm:rounded-[var(--ui-radius-card,1rem)]">
         <div className="flex items-center justify-between px-4 py-3">
           <p className="font-semibold">Ajustar foto</p>
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-label="Cancelar"
-            className="rounded-full p-1.5 text-muted-foreground hover:bg-muted"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <CloseButton onClick={onCancel} aria-label="Cancelar" className="-mr-1" />
         </div>
 
         <div

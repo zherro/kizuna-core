@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Lock, X } from 'lucide-react';
+import { Lock } from 'lucide-react';
+import { CloseButton } from '../ui/close-button';
 import type { CanResult } from '../../../shared/account-levels';
 import { fetchAccountLevel } from './use-account-level';
 import { MissingList } from './missing-list';
@@ -90,14 +91,7 @@ export function LevelUpDialog({
               Evolua sua conta
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="rounded-[var(--ui-radius-pill,0.375rem)] p-1 text-muted-foreground hover:bg-muted"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <CloseButton onClick={onClose} className="-mr-1.5 -mt-1.5" />
         </div>
 
         <p className="mb-4 text-sm text-muted-foreground">
