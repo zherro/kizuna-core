@@ -32,6 +32,9 @@ export type AddressListLabels = {
   search?: string;
   /** Rótulo da busca quando o CEP é opcional (`requireZipCode: false`). */
   searchNoZip?: string;
+  /** Caixa "mostrar o endereço exato" (E-38) e a explicação dela. */
+  showExact?: string;
+  showExactHint?: string;
 };
 
 const DEFAULT_LABELS: Required<AddressListLabels> = {
@@ -48,6 +51,9 @@ const DEFAULT_LABELS: Required<AddressListLabels> = {
   limit: 'Limite de endereços atingido.',
   search: 'Não sei meu CEP',
   searchNoZip: 'Pesquisar endereço ou local',
+  showExact: 'Mostrar o endereço exato no anúncio',
+  showExactHint:
+    'Desligado: o público vê só o bairro e a cidade. Ligue para mostrar rua, número, mapa e "Como chegar".',
 };
 
 const FORM_FEATURES = { search: true, modalSearch: true, locationSelection: false, map: false };
@@ -80,6 +86,21 @@ export function AddressListEditor({
   // Linha criada pelo botão "Adicionar" → já abre o painel de edição dela.
   const [justAdded, setJustAdded] = useState<string | null>(null);
 
+  const renderShowExact = (address: ServiceAddress) => (
+    <label className="flex cursor-pointer items-start gap-2 text-sm" data-testid="address-show-exact">
+      <input
+        type="checkbox"
+        className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary,currentColor)]"
+        checked={address.showExact}
+        onChange={(e) => onChange(updateAddress(addresses, address.clientId, { showExact: e.target.checked }))}
+      />
+      <span>
+        <span className="font-medium text-foreground">{l.showExact}</span>
+        <span className="block text-xs text-muted-foreground">{l.showExactHint}</span>
+      </span>
+    </label>
+  );
+
   const renderForm = (address: ServiceAddress, bare: boolean) => (
     <AddressForm
       value={toAddressValue(address)}
@@ -104,7 +125,10 @@ export function AddressListEditor({
       </div>
 
       {single && addresses[0] ? (
-        <div key={addresses[0].clientId}>{renderForm(addresses[0], false)}</div>
+        <div key={addresses[0].clientId} className="space-y-3">
+          {renderForm(addresses[0], false)}
+          {renderShowExact(addresses[0])}
+        </div>
       ) : null}
 
       {!single && addresses.length === 0 ? <p className="text-sm text-muted-foreground">{l.empty}</p> : null}
@@ -156,6 +180,7 @@ export function AddressListEditor({
               </Button>
             </div>
             {renderForm(address, true)}
+            {renderShowExact(address)}
           </li>
         ))}
       </ul>}

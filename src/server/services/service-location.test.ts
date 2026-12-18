@@ -16,6 +16,7 @@ const full = {
   latitude: -15.6,
   longitude: -56.1,
   active: true,
+  showExact: true,
 };
 
 describe('buildServiceLocation', () => {
@@ -29,12 +30,13 @@ describe('buildServiceLocation', () => {
       lat: -15.6,
       lng: -56.1,
       label: 'Arena',
+      exact: true,
     });
   });
 
   it('omite partes vazias', () => {
     const loc = buildServiceLocation([
-      { street: 'Rua X', number: ' ', complement: null, neighborhood: '', city: 'Cuiabá', state: '', active: true },
+      { showExact: true, street: 'Rua X', number: ' ', complement: null, neighborhood: '', city: 'Cuiabá', state: '', active: true },
     ]);
     expect(loc?.address).toBe('Rua X, Cuiabá');
   });
@@ -73,5 +75,36 @@ describe('buildServiceLocation', () => {
 
   it('endereço vazio e sem coordenadas → null', () => {
     expect(buildServiceLocation([{ active: true, latitude: null, longitude: null }])).toBeNull();
+  });
+});
+
+// E-38: anúncio que não é "lugar de atendimento com endereço exato" nunca expõe CEP, rua, número,
+// ponto nem rótulo do local — mesmo que a linha crua os traga.
+describe('buildServiceLocation — privacidade (E-38)', () => {
+  const privado = { ...full, showExact: false, zipCode: '78000-000', label: 'Casa da Maria' };
+
+  it('sem showExact → só bairro e cidade, sem coordenadas', () => {
+    const loc = buildServiceLocation([privado]);
+    expect(loc).toEqual({ address: 'Centro, Cuiabá - MT', lat: null, lng: null, label: null, exact: false });
+  });
+
+  it('showExact ausente (linha crua de tabela) conta como não exato', () => {
+    const { showExact: _omit, ...crua } = full;
+    void _omit;
+    const loc = buildServiceLocation([crua]);
+    expect(loc?.address).toBe('Centro, Cuiabá - MT');
+    expect(loc?.lat).toBeNull();
+    expect(loc?.exact).toBe(false);
+  });
+
+  it('aceita show_exact (snake_case cru) e a string "true"', () => {
+    expect(buildServiceLocation([{ ...full, showExact: undefined, show_exact: 'true' }])?.exact).toBe(true);
+  });
+
+  it('o resultado serializado não contém rua, número, complemento nem coordenadas', () => {
+    const json = JSON.stringify(buildServiceLocation([privado]));
+    for (const segredo of ['Rua X', '100', 'Sala 2', '-15.6', '-56.1', '78000', 'Casa da Maria']) {
+      expect(json).not.toContain(segredo);
+    }
   });
 });

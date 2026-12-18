@@ -137,6 +137,9 @@ export type ServiceAddress = {
   longitude: number | null;
   placeId: string | null;
   isPrimary: boolean;
+  /** E-38: mostrar rua, número e mapa no anúncio público. Padrão `false`; só vale para "lugar de
+   * atendimento" (`no_estabelecimento`) — nos outros tipos o banco nunca expõe o endereço. */
+  showExact: boolean;
 };
 
 export const SERVICE_WIZARD_INITIAL_STATE: ServiceWizardState = {

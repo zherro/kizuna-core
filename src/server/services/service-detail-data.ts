@@ -67,6 +67,9 @@ export type ServiceLocation = {
   lat: number | null;
   lng: number | null;
   label: string | null;
+  /** `true` só no "lugar de atendimento" com "mostrar endereço exato" (rua, número, ponto e mapa).
+   * `false` = só bairro e cidade: sem mapa nem "Como chegar". Cache antigo sem o campo = `false`. */
+  exact?: boolean;
 };
 
 /** Serviço cujo `extras.codigo` o anúncio cita em `extras.tags` — quem organiza (ex.: a casa do evento). JSON-serializável. */
@@ -323,6 +326,9 @@ type ServiceAddressRow = ServiceAddressLike & {
   latitude?: number | string | null;
   longitude?: number | string | null;
   active?: boolean | string | null;
+  /** E-38: endereço liberado para o público (view `service_addresses_public`). Ausente = não. */
+  showExact?: boolean | string | null;
+  show_exact?: boolean | string | null;
 };
 
 const clean = (value: unknown): string => String(value ?? '').trim();
@@ -345,19 +351,24 @@ export function buildServiceLocation(addresses: ServiceAddressRow[]): ServiceLoc
   const chosen = active.find(isPrimary) ?? active[0];
   if (!chosen) return null;
 
+  // Defesa em profundidade (E-38): a regra vive no banco (view `service_addresses_public`), mas
+  // quem montar o local a partir de uma linha crua sem `showExact` nunca expõe rua/número/ponto.
+  const exactRaw = chosen.showExact ?? chosen.show_exact;
+  const exact = exactRaw === true || exactRaw === 'true';
+
   const cityState = [clean(chosen.city), clean(chosen.state)].filter(Boolean).join(' - ');
   const address = [
-    clean(chosen.street),
-    clean(chosen.number),
-    clean(chosen.complement),
+    exact ? clean(chosen.street) : '',
+    exact ? clean(chosen.number) : '',
+    exact ? clean(chosen.complement) : '',
     clean(chosen.neighborhood),
     cityState,
   ]
     .filter(Boolean)
     .join(', ');
 
-  const lat = coordOf(chosen.latitude, 90);
-  const lng = coordOf(chosen.longitude, 180);
+  const lat = exact ? coordOf(chosen.latitude, 90) : null;
+  const lng = exact ? coordOf(chosen.longitude, 180) : null;
   const hasCoords = lat != null && lng != null;
   if (!address && !hasCoords) return null;
 
@@ -365,7 +376,8 @@ export function buildServiceLocation(addresses: ServiceAddressRow[]): ServiceLoc
     address,
     lat: hasCoords ? lat : null,
     lng: hasCoords ? lng : null,
-    label: clean(chosen.label) || null,
+    label: exact ? clean(chosen.label) || null : null,
+    exact,
   };
 }
 
@@ -376,7 +388,7 @@ async function fetchServiceCityAndLocation(
 ): Promise<{ city: RoutableCity | null; location: ServiceLocation | null }> {
   const [addresses, cities] = await Promise.all([
     serverFetchResource<ServiceAddressRow>(
-      'service_addresses',
+      'service_addresses_public',
       { service_id: service.id, active: 'true' },
       { auth: null, limit: 50, orderBy: 'is_primary', orderDirection: 'desc' }
     ).catch(() => []),
@@ -603,7 +615,7 @@ export async function fetchSalePoints(
 async function fetchAddresses(house: ServiceRecord): Promise<ServiceAddressRow[]> {
   try {
     const rows = await serverFetchResource<ServiceAddressRow>(
-      'service_addresses',
+      'service_addresses_public',
       { service_id: house.id, active: 'true' },
       { auth: null, limit: 5, orderBy: 'is_primary', orderDirection: 'desc' }
     );
