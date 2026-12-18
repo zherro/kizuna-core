@@ -134,7 +134,7 @@ export function createAnalyticsPageViewHandler(opts: AnalyticsPageViewHandlerOpt
       if (error instanceof ServiceUnavailableError) {
         if (!warnedNoServiceToken) {
           warnedNoServiceToken = true;
-          console.warn('[analytics] POSTGREST_SERVICE_TOKEN não configurado: visitas não estão sendo gravadas.');
+          console.warn('[analytics] PGRST_JWT_SECRET (ou POSTGREST_SERVICE_TOKEN) não configurado: visitas não estão sendo gravadas.');
         }
       } else {
         console.error('[analytics] page_view_failed', { error: error instanceof Error ? error.name : 'unknown' });

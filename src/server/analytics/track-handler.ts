@@ -364,7 +364,7 @@ export function createAnalyticsTrackHandler(opts: AnalyticsTrackHandlerOptions =
       if (error instanceof ServiceUnavailableError) {
         if (!warnedNoServiceToken) {
           warnedNoServiceToken = true;
-          console.warn('[analytics] POSTGREST_SERVICE_TOKEN não configurado: o plugin analytics precisa dele para gravar eventos (node kizuna-core/cli token service). Eventos não estão sendo gravados.');
+          console.warn('[analytics] PGRST_JWT_SECRET (ou POSTGREST_SERVICE_TOKEN) não configurado: o plugin analytics precisa do acesso de serviço para gravar eventos. Eventos não estão sendo gravados.');
         }
       } else {
         console.error('[analytics] track_failed', {

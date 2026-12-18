@@ -209,7 +209,7 @@ async function resolveSession(token: string | undefined): Promise<ResolvedSessio
   if (!decoded) return { session: null, stale: Boolean(token) };
   if (!hasServiceAccess()) {
     if (!warnedNoServiceAccess) {
-      console.warn('[proxy] POSTGREST_SERVICE_TOKEN ausente — revogação de sessão desligada.');
+      console.warn('[proxy] PGRST_JWT_SECRET ausente — revogação de sessão desligada.');
       warnedNoServiceAccess = true;
     }
     return { session: decoded, stale: false };

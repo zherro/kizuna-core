@@ -165,7 +165,7 @@ boundary is still RLS + `fun_auth_has_perm`, and the panel layout re-verifies ex
 ### Revogação de sessão e permissões na hora
 
 A sessão é um JWT de 7 dias: sozinho, ele não "sabe" que a conta foi excluída ou bloqueada, nem que
-as permissões mudaram. Com `POSTGREST_SERVICE_TOKEN` configurado, o `createKizunaProxy` consulta
+as permissões mudaram. Com acesso de serviço (`PGRST_JWT_SECRET`), o `createKizunaProxy` consulta
 `auth.fn_auth__session_status(user)` (`sql/0122`, só `service_role`; banco sem a 0122 cai na
 leitura antiga de `auth.users`) e decide (`src/server/account/session-revocation.ts`):
 
@@ -221,13 +221,12 @@ só restringe — `allowed = true` ou sem linha deixa valer o que os papéis dã
 GRANTs mínimos — nenhuma função). O servidor usa o JWT `{ "role": "service_role" }` para o que a
 sessão do usuário não pode fazer: excluir conta, abrir ticket do sistema, checar revogação.
 
-```bash
-node kizuna-core/cli token service
-```
-
-Cole o resultado em `POSTGREST_SERVICE_TOKEN` no `.env`. **Só servidor** — nunca numa variável
-`NEXT_PUBLIC_*`. No código: `serviceTable` / `serviceRpc` / `serviceDb` de `@kizuna/core/server`
-(lançam `ServiceUnavailableError` sem o token). Plugins concedem as próprias tabelas ao papel
+O app assina esse token sozinho com `PGRST_JWT_SECRET`, com validade de 5 minutos, e o troca
+antes de vencer. Não é preciso configurar nada. Um `POSTGREST_SERVICE_TOKEN` fixo no `.env` ainda
+vale e tem prioridade (`kizuna token service` gera um, sem expiração): remova a variável para usar
+o token curto. O token fixo antigo só deixa de ser aceito quando o `PGRST_JWT_SECRET` é trocado.
+No código: `serviceTable` / `serviceRpc` / `serviceDb` de `@kizuna/core/server`
+(lançam `ServiceUnavailableError` sem o segredo). Plugins concedem as próprias tabelas ao papel
 (ex.: `plugins/services/0007_*`, `plugins/notifications/0003_*`, `plugins/tickets/0001_*`).
 
 ## Excluir conta

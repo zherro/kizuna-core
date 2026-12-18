@@ -77,10 +77,36 @@ export async function getAuthHeaderFromCookies(): Promise<string | null> {
   return token ? `Bearer ${token}` : null;
 }
 
-export function getServiceAuthHeader(): string | null {
-  const token = process.env.POSTGREST_SERVICE_TOKEN || process.env.POSTGREST_SERVICE_JWT || null;
+const SERVICE_TOKEN_TTL_SECONDS = 300;
+/** Troca o token um pouco antes de vencer, para nenhuma requisição sair com um expirado. */
+const SERVICE_TOKEN_RENEW_SECONDS = 60;
 
-  return token ? `Bearer ${token}` : null;
+let serviceTokenCache: { token: string; secret: string; exp: number } | null = null;
+
+function signServiceToken(secret: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    !serviceTokenCache ||
+    serviceTokenCache.secret !== secret ||
+    serviceTokenCache.exp - now <= SERVICE_TOKEN_RENEW_SECONDS
+  ) {
+    const exp = now + SERVICE_TOKEN_TTL_SECONDS;
+    const token = jwt.sign({ role: 'service_role', iat: now, exp }, secret, { algorithm: 'HS256' });
+    serviceTokenCache = { token, secret, exp };
+  }
+  return serviceTokenCache.token;
+}
+
+/**
+ * `Authorization` do papel `service_role` (só servidor). O próprio app assina um token curto
+ * com o segredo do PostgREST; `POSTGREST_SERVICE_TOKEN` fixo, se existir, tem prioridade.
+ */
+export function getServiceAuthHeader(): string | null {
+  const fixed = process.env.POSTGREST_SERVICE_TOKEN || process.env.POSTGREST_SERVICE_JWT;
+  if (fixed) return `Bearer ${fixed}`;
+
+  const secret = process.env.PGRST_JWT_SECRET || process.env.JWT_SECRET;
+  return secret ? `Bearer ${signServiceToken(secret)}` : null;
 }
 
 export async function getSession(): Promise<SessionPayload | null> {
