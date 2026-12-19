@@ -2,8 +2,11 @@
  * Verificação do e-mail da conta por código de 6 dígitos + link.
  *
  * - `createEmailCodeRequestHandler()` → `POST /api/onboarding/email/request-code`: gera o código,
- *   grava em `user_data.email_verification_code` e manda o e-mail (layout do core) com o código
- *   e um botão. O link é `<APP_URL>/verificar-email#t=<token>`: o token é o código + o id do
+ *   grava o HMAC dele (`hashEmailVerificationCode`; o banco nunca vê o código) pela RPC
+ *   `fn_email_codigo__gravar` com o token de serviço (só depois de conferir a sessão) e manda o
+ *   e-mail (layout do core) com o código e um botão. O código vale 15 min e aceita 5 tentativas;
+ *   entre envios há espera de 60 s e um limite por dia (no banco), mais limite por IP e por conta
+ *   (em memória). As RPCs vêm da migration do app `0061_seguranca_user_data.sql`. O link é `<APP_URL>/verificar-email#t=<token>`: o token é o código + o id do
  *   usuário criptografados (`sealToken`), no `#` — não vai para log de servidor/proxy, e a página
  *   tira da URL ao abrir.
  * - `resolveEmailVerificationCode()` → o `verify-code` aceita `{ code }` (digitado) ou
@@ -11,16 +14,46 @@
  */
 
 import { NextResponse } from 'next/server';
-import { randomInt } from 'node:crypto';
+import { createHmac, randomInt } from 'node:crypto';
+import { checkRateLimit } from './ai/rate-limit';
+import { trustedClientIp } from './client-ip';
 import { resolveAppUrl } from './app-url';
 import { openToken, sealToken } from './app-crypto';
-import { getSession, maskEmail } from './auth';
+import { getServiceAuthHeader, getSession, maskEmail } from './auth';
 import { sendEmail, type EmailTemplate } from './email';
 import { renderEmailLayout } from './email/layout';
-import { pgrstTable } from './postrest/conn';
+import { pgrstRpc } from './postrest/conn';
 
 export const EMAIL_VERIFY_PURPOSE = 'email-verify';
-const LINK_TTL_SECONDS = 24 * 60 * 60;
+/** Validade do código (e do link): 15 minutos a partir do envio. */
+export const EMAIL_CODE_TTL_SECONDS = 15 * 60;
+/** Tentativas por código; na última errada o código é anulado e é preciso pedir outro. */
+export const EMAIL_CODE_MAX_ATTEMPTS = 5;
+/** Espera entre envios (igual à do `useEmailCode`) e envios por conta por dia. */
+export const EMAIL_CODE_RESEND_WAIT_SECONDS = 60;
+export const EMAIL_CODE_DAILY_LIMIT = 10;
+/** Pedidos de envio por janela de 15 min, em memória: por conta e por IP. */
+const REQUEST_WINDOW_MS = 15 * 60_000;
+const REQUEST_MAX_PER_USER = 5;
+const REQUEST_MAX_PER_IP = 20;
+
+/**
+ * HMAC do código com o segredo do servidor, amarrado à conta (mesmo modelo do código por celular,
+ * `hashOtpCode`): o que fica no banco não serve para nada sem o segredo.
+ */
+export function hashEmailVerificationCode(userId: string, code: string): string {
+  const secret = process.env.PGRST_JWT_SECRET || process.env.JWT_SECRET;
+  if (!secret) throw new Error('Missing JWT secret env (PGRST_JWT_SECRET ou JWT_SECRET).');
+  return createHmac('sha256', secret).update(`${EMAIL_VERIFY_PURPOSE}:${userId}:${code}`).digest('hex');
+}
+
+/** "1 minuto", "5 minutos", "30 segundos". */
+function tempoDeEspera(sec: number): string {
+  const s = Math.max(1, Math.ceil(Number(sec) || 0));
+  if (s < 60) return s === 1 ? '1 segundo' : `${s} segundos`;
+  const min = Math.ceil(s / 60);
+  return min === 1 ? '1 minuto' : `${min} minutos`;
+}
 
 export type EmailVerificationEmailInput = { appName: string; code: string; url: string };
 
@@ -37,7 +70,7 @@ export function buildEmailVerificationEmail({ appName, code, url }: EmailVerific
     action: { label: 'Confirmar meu e-mail', url },
     code: { label: 'Ou digite este código na tela de verificação:', value: code },
     notes: [
-      'O link vale por 24 horas. Se pedir um código novo, este deixa de valer.',
+      'O código e o link valem por 15 minutos. Se pedir um código novo, este deixa de valer.',
       'Se não foi você, ignore este e-mail.',
     ],
   });
@@ -45,7 +78,7 @@ export function buildEmailVerificationEmail({ appName, code, url }: EmailVerific
 
 /** Link do e-mail: o código vai criptografado e amarrado ao usuário, no `#`. */
 export function buildEmailVerificationUrl(appUrl: string, userId: string, code: string, path = '/verificar-email'): string {
-  const token = sealToken(EMAIL_VERIFY_PURPOSE, { u: userId, c: code }, LINK_TTL_SECONDS);
+  const token = sealToken(EMAIL_VERIFY_PURPOSE, { u: userId, c: code }, EMAIL_CODE_TTL_SECONDS);
   return `${appUrl}${path}#t=${token}`;
 }
 
@@ -76,21 +109,60 @@ export function createEmailCodeRequestHandler(options: EmailCodeRequestOptions =
 
   return async function handleEmailCodeRequest(request: Request): Promise<Response> {
     const session = await getSession();
-    if (!session?.login) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!session?.login) return NextResponse.json({ error: 'Entre na sua conta para confirmar o e-mail.' }, { status: 401 });
+
+    const ip = trustedClientIp(request) || 'unknown';
+    if (
+      !checkRateLimit(`email-code-req-user:${session.user_id}`, REQUEST_MAX_PER_USER, REQUEST_WINDOW_MS) ||
+      !checkRateLimit(`email-code-req-ip:${ip}`, REQUEST_MAX_PER_IP, REQUEST_WINDOW_MS)
+    ) {
+      return NextResponse.json(
+        { error: 'Muitos pedidos de código seguidos. Espere alguns minutos e tente de novo.' },
+        { status: 429, headers: { 'Retry-After': String(REQUEST_WINDOW_MS / 1000) } }
+      );
+    }
+
+    const serviceAuth = getServiceAuthHeader();
+    if (!serviceAuth) {
+      console.error('[email.request-code] sem token de serviço (PGRST_JWT_SECRET/POSTGREST_SERVICE_TOKEN)');
+      return NextResponse.json({ error: 'Não deu para gerar o código agora. Tente de novo em instantes.' }, { status: 500 });
+    }
 
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    const saved = await pgrstTable(
-      '/user_data?on_conflict=user_id',
+    const saved = await pgrstRpc(
+      'fn_email_codigo__gravar',
       {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify({ user_id: session.user_id, email_verification_code: code }),
+        p_user_id: session.user_id,
+        p_tenant_id: session.tenant_id ?? null,
+        p_code_hash: hashEmailVerificationCode(session.user_id, code),
+        p_espera_sec: EMAIL_CODE_RESEND_WAIT_SECONDS,
+        p_limite_dia: EMAIL_CODE_DAILY_LIMIT,
       },
-      { schema: 'public' }
+      { auth: serviceAuth, schema: 'public' }
     );
-    if (!saved.ok) {
-      console.error('[email.request-code] save_failed', saved.status, await saved.text());
-      return NextResponse.json({ error: 'Nao foi possivel gerar o codigo.' }, { status: 500 });
+    const result = (await saved.json().catch(() => null)) as
+      | { ok?: boolean; reason?: string; retry_after?: number }
+      | null;
+    if (!saved.ok || !result) {
+      console.error('[email.request-code] save_failed', { status: saved.status });
+      return NextResponse.json({ error: 'Não deu para gerar o código agora. Tente de novo em instantes.' }, { status: 500 });
+    }
+    if (result.ok !== true) {
+      if (result.reason === 'cooldown') {
+        const wait = Number(result.retry_after) || EMAIL_CODE_RESEND_WAIT_SECONDS;
+        return NextResponse.json(
+          { error: `Espere ${tempoDeEspera(wait)} para pedir outro código.` },
+          { status: 429, headers: { 'Retry-After': String(wait) } }
+        );
+      }
+      if (result.reason === 'daily_limit') {
+        return NextResponse.json(
+          { error: 'Você já pediu muitos códigos hoje. Tente de novo amanhã.' },
+          { status: 429 }
+        );
+      }
+      console.error('[email.request-code] save_refused', { reason: result.reason });
+      return NextResponse.json({ error: 'Não deu para gerar o código agora. Tente de novo em instantes.' }, { status: 500 });
     }
 
     const appName = options.appName || process.env.APP_NAME || 'nosso site';
@@ -99,7 +171,7 @@ export function createEmailCodeRequestHandler(options: EmailCodeRequestOptions =
       await sendEmail({ to: session.login, template: buildEmail({ appName, code, url }) });
     } catch (error) {
       console.error('[email.request-code] send_failed', error instanceof Error ? error.message : error);
-      return NextResponse.json({ error: 'Nao foi possivel enviar o e-mail agora.' }, { status: 503 });
+      return NextResponse.json({ error: 'Não deu para enviar o e-mail agora. Tente de novo em instantes.' }, { status: 503 });
     }
 
     return NextResponse.json({ message: `Enviamos um código para ${maskEmail(session.login)}.` });

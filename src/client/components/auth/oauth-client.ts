@@ -1,6 +1,9 @@
 'use client';
 
-import { sanitizeReturnTo } from '../../../server/app-url';
+import { safeLocalPathOr } from '../../../shared/url/safe-local-path';
+
+const sanitizeReturnTo = (value: string | null | undefined, fallback: string) =>
+  safeLocalPathOr(value, fallback);
 
 const AUTH_PAGES = new Set(['/login', '/registre-se']);
 

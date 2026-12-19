@@ -363,7 +363,9 @@ export function createOAuthCallbackHandler(
 
     const res = popup
       ? popupResultPage({ ok: true }, flow.r)
-      : NextResponse.redirect(new URL(flow.r, resolveAppUrl(request)), { status: 302 });
+      : NextResponse.redirect(new URL(sanitizeReturnTo(flow.r), resolveAppUrl(request)), {
+          status: 302,
+        });
     res.cookies.set(sessionCookieOptions(outcome.token));
     return clearCookie(res, FLOW_COOKIE);
   };

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useAuth, type PublicSession } from '../providers/auth-provider';
 import { LoginForm, type LoginIdentifier } from './auth/login-form';
 import { oauthErrorMessage } from './auth/oauth-errors';
+import { isSafeLocalPath } from '../../shared/url/safe-local-path';
 
 /**
  * Full, working login screen backed by the core auth handlers (`POST /api/auth/login`).
@@ -43,7 +44,7 @@ export function LoginPageContent({
     const code = params.get('erro');
     if (code) setOauthError(oauthErrorMessage(code));
     const back = params.get('returnTo');
-    if (back && back.startsWith('/') && !back.startsWith('//') && !back.startsWith('/\\')) {
+    if (isSafeLocalPath(back)) {
       setTarget(back);
     }
   }, []);

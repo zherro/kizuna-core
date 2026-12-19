@@ -6,11 +6,20 @@ function shellEscape(value: string) {
   return `'${value.replace(/'/g, `'"'"'`)}'`;
 }
 
-function buildCurlCommand(url: string, method: string, headers: Headers, body?: string) {
+/** Cabeçalhos com credencial: nunca vão inteiros para o log. */
+const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'apikey']);
+
+export function maskHeaderValue(key: string, value: string): string {
+  if (!SENSITIVE_HEADERS.has(key.toLowerCase())) return value;
+  const scheme = value.match(/^(Bearer|Basic)\s+/i)?.[0] ?? '';
+  return `${scheme}***`;
+}
+
+export function buildCurlCommand(url: string, method: string, headers: Headers, body?: string) {
   const parts = ['curl', '-i', '-X', method, shellEscape(url)];
 
   headers.forEach((value, key) => {
-    parts.push('-H', shellEscape(`${key}: ${value}`));
+    parts.push('-H', shellEscape(`${key}: ${maskHeaderValue(key, value)}`));
   });
 
   if (body) {
@@ -20,8 +29,17 @@ function buildCurlCommand(url: string, method: string, headers: Headers, body?: 
   return parts.join(' ');
 }
 
+/**
+ * `DEBUG_HTTP=1` loga cada chamada ao PostgREST como `curl` (só para dev). Em produção a flag é
+ * ignorada: o corpo leva dados pessoais e o log do container é guardado. A credencial sai sempre
+ * mascarada.
+ */
+export function debugHttpEnabled(): boolean {
+  return process.env.DEBUG_HTTP === '1' && process.env.NODE_ENV !== 'production';
+}
+
 function logCurl(url: string, method: string, headers: Headers, body?: string) {
-  if (process.env.DEBUG_HTTP !== '1') return;
+  if (!debugHttpEnabled()) return;
   console.info('[postgrest.curl]', buildCurlCommand(url, method, headers, body));
 }
 

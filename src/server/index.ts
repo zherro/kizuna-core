@@ -154,7 +154,7 @@ export {
   type FileContentSize,
 } from './storage-service';
 export { handleSearchChat } from './search';
-export { apiError } from './api-error';
+export { apiError, exposeErrorDetails, isAppRaisedPgError } from './api-error';
 export { isCaptchaEnabled, verifyCaptcha, type VerifyCaptchaResult } from './captcha';
 // `sendEmail` / `EmailTemplate` are NOT re-exported here on purpose — import them from
 // `@kizuna/core/server/email` so a project that doesn't send email never pulls `nodemailer`.

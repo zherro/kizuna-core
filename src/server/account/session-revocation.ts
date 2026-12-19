@@ -6,7 +6,17 @@ import { serviceRpc, serviceTable } from '../service-db';
  * (`auth.fn_auth__session_status`, `sql/0122`): `is_active`, `sessions_revoked_at` (contra o `iat`)
  * e `perms_changed_at` (contra o `pv` do token — quando as permissões foram lidas — ou o `iat`).
  * Cache por usuário (padrão 5 s) — no máximo 1 consulta por usuário a cada TTL, por instância.
- * Falha na consulta = fail-open: instabilidade do banco não desloga ninguém.
+ *
+ * Falha na consulta: vale o ÚLTIMO estado conhecido do usuário, se tiver no máximo `maxStaleMs`
+ * (padrão 10 min) — quem já se sabia bloqueado/revogado continua fora mesmo com o banco caído. Sem
+ * estado conhecido, deixa passar (fail-open) e avisa no log: falhar fechado faria o proxy apagar o
+ * cookie de TODO mundo num soluço do PostgREST (todos deslogados), e com o banco fora o app também
+ * não serve dado nenhum (avaliação de segurança, #20).
+ *
+ * Logout: `revokeSessionToken` põe a sessão (usuário + `iat`) numa lista em memória do processo
+ * até o `exp` do token — o proxy passa a tratá-la como revogada na hora, sem ir ao banco. A lista
+ * some num restart/deploy (o app roda num container só); revogação durável por sessão pede uma
+ * tabela/claim `sid` no banco (fica para a frente de SQL).
  */
 export type UserStatus = {
   isActive: boolean;
@@ -27,6 +37,8 @@ export type StatusFetchOptions = { touch?: boolean };
 type Options = {
   fetchStatus: (userId: string, opts?: StatusFetchOptions) => Promise<UserStatus>;
   ttlMs?: number;
+  /** Até quanto tempo o último estado conhecido vale quando a consulta falha. Padrão 10 min. */
+  maxStaleMs?: number;
   now?: () => number;
 };
 
@@ -52,11 +64,89 @@ export function forgetSessionStatus(userId: string): void {
   for (const cache of registry()) cache.delete(userId);
 }
 
+// ---- Sessões encerradas no logout (lista em memória do processo, no globalThis) ----
+
+const REVOKED_KEY = Symbol.for('kizuna.revokedSessions');
+type GlobalWithRevoked = typeof globalThis & { [REVOKED_KEY]?: Map<string, number> };
+/** Teto da lista: cada entrada exige uma sessão válida, mas não deixamos crescer sem limite. */
+const MAX_REVOKED_SESSIONS = 50_000;
+/** Token sem `exp` (não deveria existir): fica na lista pelo prazo padrão da sessão. */
+const FALLBACK_SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+
+function revokedSessions(): Map<string, number> {
+  const g = globalThis as GlobalWithRevoked;
+  if (!g[REVOKED_KEY]) g[REVOKED_KEY] = new Map();
+  return g[REVOKED_KEY]!;
+}
+
+function sessionKey(userId: string, issuedAtSec: number): string {
+  return `${userId}:${Math.floor(issuedAtSec)}`;
+}
+
+/**
+ * Encerra UMA sessão (a do logout) neste processo: o token com este usuário + `iat` passa a valer
+ * como revogado até `expSec`. As outras sessões do usuário (outros aparelhos) seguem valendo.
+ */
+export function revokeSessionToken(
+  userId: string,
+  issuedAtSec: number,
+  expSec?: number,
+  nowMs: number = Date.now()
+): void {
+  if (!userId || !Number.isFinite(issuedAtSec)) return;
+  const list = revokedSessions();
+  const until =
+    typeof expSec === 'number' && Number.isFinite(expSec)
+      ? expSec * 1000
+      : nowMs + FALLBACK_SESSION_LIFETIME_MS;
+  if (until <= nowMs) return;
+  if (list.size >= MAX_REVOKED_SESSIONS) {
+    for (const [key, exp] of list) if (exp <= nowMs) list.delete(key);
+    // Ainda cheia: sai a mais antiga (a Map guarda a ordem de inserção).
+    while (list.size >= MAX_REVOKED_SESSIONS) {
+      const oldest = list.keys().next().value;
+      if (oldest === undefined) break;
+      list.delete(oldest);
+    }
+  }
+  list.set(sessionKey(userId, issuedAtSec), until);
+}
+
+/** `true` quando esta sessão (usuário + `iat`) foi encerrada no logout e o token ainda não venceu. */
+export function isSessionTokenRevoked(
+  userId: string,
+  issuedAtSec: number,
+  nowMs: number = Date.now()
+): boolean {
+  const list = revokedSessions();
+  const key = sessionKey(userId, issuedAtSec);
+  const until = list.get(key);
+  if (until === undefined) return false;
+  if (until <= nowMs) {
+    list.delete(key);
+    return false;
+  }
+  return true;
+}
+
 export const DEFAULT_SESSION_STATUS_TTL_MS = 5_000;
+export const DEFAULT_SESSION_STATUS_MAX_STALE_MS = 10 * 60_000;
+
+/** Um aviso por minuto no máximo — o banco caído não pode inundar o log. */
+let lastFailOpenWarnAt = 0;
+function warnFailOpen(err: unknown, nowMs: number): void {
+  if (nowMs - lastFailOpenWarnAt < 60_000) return;
+  lastFailOpenWarnAt = nowMs;
+  console.warn(
+    '[session-revocation] consulta do estado da sessão falhou; sem estado conhecido, deixando passar:',
+    err instanceof Error ? err.message : String(err)
+  );
+}
 
 export function createSessionRevocationChecker({
   fetchStatus,
   ttlMs = DEFAULT_SESSION_STATUS_TTL_MS,
+  maxStaleMs = DEFAULT_SESSION_STATUS_MAX_STALE_MS,
   now = Date.now,
 }: Options) {
   const cache = new Map<string, CacheEntry>();
@@ -70,7 +160,11 @@ export function createSessionRevocationChecker({
       const status = await fetchStatus(userId, { touch });
       cache.set(userId, { at: now(), status });
       return status;
-    } catch {
+    } catch (err) {
+      // Último estado conhecido, se recente: quem estava bloqueado/revogado continua fora.
+      const known = cache.get(userId);
+      if (known && now() - known.at < maxStaleMs) return known.status;
+      warnFailOpen(err, now());
       return undefined;
     } finally {
       inFlight.delete(userId);
@@ -95,6 +189,7 @@ export function createSessionRevocationChecker({
     permsLoadedAtSec: number = issuedAtSec,
     opts: StatusFetchOptions = {}
   ): Promise<SessionState> {
+    if (isSessionTokenRevoked(userId, issuedAtSec, now())) return 'revoked';
     const status = await statusOf(userId, opts.touch ?? true);
     if (status === undefined) return 'ok';
     if (status === null || !status.isActive) return 'revoked';

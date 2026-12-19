@@ -3,6 +3,8 @@ import {
   createSessionRevocationChecker,
   fetchUserStatusViaService,
   forgetSessionStatus,
+  isSessionTokenRevoked,
+  revokeSessionToken,
   type UserStatus,
 } from './session-revocation';
 
@@ -130,5 +132,49 @@ describe('touch (0123: ver como usuário não mexe no last_seen_at)', () => {
       { p_user: 'u1', p_touch: true },
       'auth'
     );
+  });
+});
+
+describe('falha na consulta: último estado conhecido', () => {
+  it('conta já sabida bloqueada continua revogada com o banco fora (dentro do maxStale)', async () => {
+    let now = T0;
+    let down = false;
+    const fetchStatus = vi.fn(async (): Promise<UserStatus> => {
+      if (down) throw new Error('down');
+      return { isActive: false, sessionsRevokedAt: null };
+    });
+    const checker = createSessionRevocationChecker({
+      fetchStatus,
+      ttlMs: 5_000,
+      maxStaleMs: 60_000,
+      now: () => now,
+    });
+    expect(await checker.isRevoked('u-stale', issuedHourAgo)).toBe(true);
+    down = true;
+    now += 10_000; // TTL venceu, consulta falha → usa o último estado
+    expect(await checker.isRevoked('u-stale', issuedHourAgo)).toBe(true);
+    now += 60_000; // passou do maxStale → sem estado confiável, deixa passar
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await checker.isRevoked('u-stale', issuedHourAgo)).toBe(false);
+  });
+});
+
+describe('logout: revogar a sessão atual', () => {
+  it('só a sessão (usuário + iat) do logout cai; outra sessão do mesmo usuário segue', async () => {
+    const { checker, fetchStatus } = checkerWith({ isActive: true, sessionsRevokedAt: null });
+    const iat = T0 / 1000 - 120;
+    revokeSessionToken('u-logout', iat, T0 / 1000 + 3600, T0);
+    expect(isSessionTokenRevoked('u-logout', iat, T0)).toBe(true);
+    expect(await checker.isRevoked('u-logout', iat)).toBe(true);
+    expect(await checker.isRevoked('u-logout', iat + 30)).toBe(false);
+    expect(fetchStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('a entrada some quando o token venceria de qualquer jeito', () => {
+    revokeSessionToken('u-exp', 100, T0 / 1000 + 60, T0);
+    expect(isSessionTokenRevoked('u-exp', 100, T0 + 59_000)).toBe(true);
+    expect(isSessionTokenRevoked('u-exp', 100, T0 + 61_000)).toBe(false);
+    revokeSessionToken('u-velho', 100, T0 / 1000 - 1, T0); // já vencido: nem entra
+    expect(isSessionTokenRevoked('u-velho', 100, T0)).toBe(false);
   });
 });

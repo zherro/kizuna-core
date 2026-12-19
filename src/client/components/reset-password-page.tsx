@@ -36,7 +36,7 @@ export function ResetPasswordPageContent({
     initialValues: { password: '', confirm: '' },
     validationSchema: Yup.object({
       password: Yup.string()
-        .min(6, 'A senha precisa ter ao menos 6 caracteres.')
+        .min(8, 'A senha precisa ter pelo menos 8 caracteres.')
         .required('Informe a nova senha.'),
       confirm: Yup.string()
         .oneOf([Yup.ref('password')], 'As senhas nao conferem.')
@@ -103,7 +103,7 @@ export function ResetPasswordPageContent({
               type="password"
               autoComplete="new-password"
               required
-              minLength={6}
+              minLength={8}
               disabled={done}
               value={formik.values.password}
               onChange={formik.handleChange}

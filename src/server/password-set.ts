@@ -22,14 +22,20 @@ type PgrstRpc = (name: string, payload: any, opts?: any) => Promise<Response>;
 
 export type SetPasswordRequestBody = { password?: string; currentPassword?: string };
 
-/** Mesmo mínimo do cadastro e do "redefinir senha". */
-export const MIN_PASSWORD_LENGTH = 6;
+/**
+ * Mínimo para senha NOVA — cadastro, troca e "redefinir senha" usam este mesmo valor. O login NÃO
+ * cobra mínimo: quem criou senha de 6 ou 7 caracteres antes da mudança (8 desde 12/2026) continua
+ * entrando normalmente.
+ */
+export const MIN_PASSWORD_LENGTH = 8;
+
+export const PASSWORD_TOO_SHORT_MESSAGE = `A senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`;
 
 const REASONS: Record<string, { status: number; message: string }> = {
   no_session: { status: 401, message: 'Entre na sua conta.' },
   too_short: {
     status: 400,
-    message: `A senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`,
+    message: PASSWORD_TOO_SHORT_MESSAGE,
   },
   current_required: { status: 400, message: 'Informe a senha atual.' },
   current_invalid: { status: 400, message: 'A senha atual não confere.' },

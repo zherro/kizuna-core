@@ -43,6 +43,31 @@ function parseTotalFromContentRange(contentRange: string | null) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/** Maior termo de busca aceito — mais que isso só custa ao banco. */
+export const MAX_SEARCH_LENGTH = 100;
+
+/**
+ * Termo de busca do usuário pronto para virar padrão de `ilike`: sem `*` (o curinga é nosso),
+ * caracteres de controle viram espaço, e no máximo `MAX_SEARCH_LENGTH` caracteres.
+ */
+export function normalizeSearchTerm(raw: string): string {
+  return raw
+    .replace(/\*/g, '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .trim()
+    .slice(0, MAX_SEARCH_LENGTH)
+    .trim();
+}
+
+/**
+ * Valor entre aspas duplas para filtros lógicos do PostgREST (`or=(...)`, `and=(...)`): dentro
+ * das aspas, `,` `.` `(` `)` `:` são texto; `\` e `"` são escapados com `\`. O `*` continua
+ * virando `%` no `like/ilike` (o PostgREST converte depois de ler o valor).
+ */
+export function quotePostgrestValue(value: string): string {
+  return `"${value.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
+}
+
 function parsePositiveInt(value: string | null, fallback: number) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 1) return fallback;
@@ -233,11 +258,12 @@ export async function listResource(resource: string, request: Request) {
     query.set(config.softDeleteField, 'eq.false');
   }
 
-  if (search && config.searchableColumns.length > 0) {
-    const normalizedSearch = search.replace(/\*/g, '').trim();
-    const clauses = config.searchableColumns.map(
-      (column) => `${column}.ilike.*${normalizedSearch}*`
-    );
+  const normalizedSearch = normalizeSearchTerm(search);
+  if (normalizedSearch && config.searchableColumns.length > 0) {
+    // O termo vai ENTRE ASPAS no `or=(...)`: vírgula, parênteses e ponto dentro dele são texto,
+    // não sintaxe do PostgREST (antes, `a),id.gt.0,(title.ilike.*` injetava condições).
+    const pattern = quotePostgrestValue(`*${normalizedSearch}*`);
+    const clauses = config.searchableColumns.map((column) => `${column}.ilike.${pattern}`);
     if (/^\d{1,18}$/.test(normalizedSearch)) {
       for (const column of config.searchableNumericColumns ?? []) {
         clauses.push(`${column}.eq.${Number(normalizedSearch)}`);

@@ -1,4 +1,10 @@
 import nodemailer from 'nodemailer';
+import { maskEmail } from '../auth';
+
+/** Mascara qualquer e-mail num texto de erro (o SMTP costuma repetir o destinatário). */
+function maskEmailsIn(text: string): string {
+  return text.replace(/[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g, (m) => maskEmail(m));
+}
 
 export type EmailTemplate = {
   subject: string;
@@ -56,8 +62,8 @@ export async function sendEmail(input: SendEmailInput) {
     return info;
   } catch (error) {
     console.error('❌ [EMAIL] Erro ao enviar:', {
-      to: input.to,
-      error: error instanceof Error ? error.message : String(error),
+      to: maskEmail(input.to),
+      error: maskEmailsIn(error instanceof Error ? error.message : String(error)),
     });
     throw error;
   }

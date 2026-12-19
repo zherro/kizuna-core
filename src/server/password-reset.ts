@@ -19,7 +19,9 @@ import { apiError } from './api-error';
 import { resolveAppUrl } from './app-url';
 import { isValidEmail, maskEmail } from './auth';
 import { verifyCaptcha } from './captcha';
+import { trustedClientIp } from './client-ip';
 import { checkLockout, recordLoginFailure } from './login-lockout';
+import { MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from './password-set';
 import { sendEmail, type EmailTemplate } from './email';
 import { renderEmailLayout } from './email/layout';
 
@@ -56,11 +58,9 @@ export type ForgotPasswordOptions = {
 const GENERIC_OK_MESSAGE =
   'Se existir uma conta com este email, enviaremos um link para redefinir a senha.';
 
-function clientIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0]!.trim();
-  return request.headers.get('x-real-ip')?.trim() || '';
-}
+// IP confiável (salto contado da direita em `x-forwarded-for`): o 1º valor o cliente forja, e
+// trocar o header a cada pedido furaria o limite por IP (e-mails em massa queimando o SMTP).
+const clientIp = trustedClientIp;
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -145,12 +145,20 @@ export function createForgotPasswordHandler(
     const captcha = await verifyCaptcha(body.captchaToken, ip || null);
     if (!captcha.ok) {
       console.warn('[auth.forgot] captcha_failed', { requestId, path, reason: captcha.reason });
+      // Turnstile fora do ar em produção (fail-closed): 503 com a mensagem amigável.
+      const unavailable = captcha.reason === 'unavailable';
       return NextResponse.json(
         {
-          message: 'Verificacao de seguranca falhou. Recarregue a pagina e tente novamente.',
-          error: apiError({ code: '400', message: 'captcha_failed', details: captcha.reason }),
+          message:
+            captcha.message ??
+            'Verificacao de seguranca falhou. Recarregue a pagina e tente novamente.',
+          error: apiError({
+            code: unavailable ? '503' : '400',
+            message: 'captcha_failed',
+            details: captcha.reason,
+          }),
         },
-        { status: 400 }
+        { status: unavailable ? 503 : 400 }
       );
     }
 
@@ -246,11 +254,8 @@ export function createResetPasswordHandler(pgrstRpc: PgrstRpc) {
     if (!token) {
       return NextResponse.json({ message: 'Link invalido.' }, { status: 400 });
     }
-    if (password.length < 6) {
-      return NextResponse.json(
-        { message: 'A senha deve ter pelo menos 6 caracteres.' },
-        { status: 400 }
-      );
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      return NextResponse.json({ message: PASSWORD_TOO_SHORT_MESSAGE }, { status: 400 });
     }
 
     const ip = clientIp(request);

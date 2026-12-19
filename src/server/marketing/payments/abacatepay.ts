@@ -198,6 +198,9 @@ export const abacatePayProvider: PaymentProvider = {
     const raw = await request.text();
 
     // 1) Origem: o secret vem no header X-Webhook-Secret e no query param webhookSecret.
+    // A query fica: o cadastro da AbacatePay entrega o secret como `?webhookSecret=` (DEPLOY-DOKPLOY.md,
+    // tabela de webhooks). O app nunca loga `request.url` desta rota; o log de acesso do proxy
+    // (Traefik) não deve guardar query string. A integridade não depende do secret: HMAC abaixo.
     const received =
       request.headers.get('x-webhook-secret') ?? new URL(request.url).searchParams.get('webhookSecret') ?? '';
     if (!safeEqual(received, cfg.webhookSecret)) return null;

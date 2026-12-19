@@ -3,6 +3,7 @@ import { optimizeImageWithThumbnail, presetForPurpose } from './image';
 import { projectThumbPreset } from './image/config';
 import { isThumbMarkMissing, thumbMark, withoutThumbMark } from './image/mark';
 import { readImageDimensions } from './image-dimensions';
+import { verifySession } from './auth';
 import { pgrstTable } from './postrest/conn';
 
 export type StorageFileRecord = {
@@ -198,6 +199,19 @@ function mapFileRecord(input: Record<string, unknown>): StorageFileRecord {
   };
 }
 
+/**
+ * Quem está listando, lido do JWT da sessão (o mesmo que o PostgREST confere com o segredo: um token
+ * adulterado é recusado lá). `null` = token ilegível.
+ */
+function listingIdentity(authHeader: string): { userId: string | null; isRoot: boolean } {
+  const token = String(authHeader ?? '').replace(/^Bearer\s+/i, '').trim();
+  const session = token ? verifySession(token) : null;
+  return {
+    userId: typeof session?.user_id === 'string' && UUID_RE.test(session.user_id) ? session.user_id : null,
+    isRoot: session?.is_root === true,
+  };
+}
+
 async function listFilesPostgres(args: {
   authHeader: string;
   ids?: string[];
@@ -220,6 +234,18 @@ async function listFilesPostgres(args: {
 
     if (ids.length > 0) {
       query.set('id', `in.(${ids.join(',')})`);
+    }
+  }
+
+  // Listagem "aberta" (sem ids — por finalidade, por exemplo) só devolve os arquivos da própria
+  // pessoa, salvo root: antes qualquer logado listava anexos de chamado/demanda de todo mundo (B-06).
+  // Com ids, quem decide é a RLS de `files` (0060): os próprios, os públicos e os anexos de demanda
+  // ou chamado que a pessoa já pode ver — é o caso do moderador abrindo os anexos de uma demanda.
+  if (!query.has('id')) {
+    const who = listingIdentity(args.authHeader);
+    if (!who.isRoot) {
+      if (!who.userId) return [];
+      query.set('uid', `eq.${who.userId}`);
     }
   }
 

@@ -53,10 +53,11 @@ const REVIEWS_RESOURCE: ResourceConfig = {
   listRequiresAuth: false, // published reviews are public; RLS filters the rest
   returnRepresentation: true,
   select:
-    'id,uid,domain,reference_id,rating,comment,author_name,status,active,created_at,updated_at,review_tag_links(tag_slug_snapshot,tag_label_snapshot)',
+    // `author_name_publico` (coluna gerada, já "Maria S."): o anônimo não lê o nome completo.
+    'id,uid,domain,reference_id,rating,comment,author_name:author_name_publico,status,active,created_at,updated_at,review_tag_links(tag_slug_snapshot,tag_label_snapshot)',
   primaryKey: 'id',
   defaultOrder: 'created_at',
-  searchableColumns: ['comment', 'author_name'],
+  searchableColumns: ['comment', 'author_name_publico'],
   // No `requiredFields` — it is enforced on PATCH too (postgrest-crud), which would block the
   // author's rating/comment edit. A direct `POST /api/resources/reviews` fails closed anyway:
   // `mapInput` emits neither `domain` nor `reference_id` nor `tenant_id` (all NOT NULL), so the
