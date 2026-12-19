@@ -13,8 +13,9 @@ import {
 import { ChevronRight, LogOut, UserRound } from 'lucide-react';
 import { buttonVariants } from './ui/button';
 import { CloseButton } from './ui/close-button';
-import { useAuth } from '../providers/auth-provider';
-import { avatarImgProps, useUserAvatarUrl } from '../hooks/use-user-avatar-url';
+import { nameInitial, useAuth } from '../providers/auth-provider';
+import { avatarImgProps, useUserProfileBasics } from '../hooks/use-user-avatar-url';
+import { contatoResumido, nomeDoCartao } from './panel-shell-pessoa';
 import { HIDE_WHEN_IMMERSIVE } from '../hooks/use-immersive-mode';
 import { cn } from '../../lib/utils';
 import type { PermissionActions } from '../../types/auth';
@@ -190,6 +191,12 @@ export type PanelShellBaseProps = {
    * `collapsed` para mostrar só o ícone com o menu recolhido.
    */
   navFooter?: (collapsed: boolean) => ReactNode;
+  /**
+   * Cartão da pessoa resumido (cabeçalho e menu em grade): o primeiro nome do perfil no lugar do
+   * nome inteiro (sem nome: "Meu perfil") e o contato encurtado — celular "(65) ****-9977",
+   * e-mail "nome@***" —, para não deixar o contato inteiro na tela principal.
+   */
+  compactUserCard?: boolean;
 };
 
 export function PanelShellBase({
@@ -207,9 +214,21 @@ export function PanelShellBase({
   mobileMenu = 'drawer',
   mobileMenuTop,
   navFooter,
+  compactUserCard = false,
 }: PanelShellBaseProps) {
   const { user, logout } = useAuth();
-  const avatarUrl = useUserAvatarUrl(user?.user_id);
+  const { avatarUrl, fullName } = useUserProfileBasics(user?.user_id);
+  const cartaoNome = compactUserCard && user ? nomeDoCartao(fullName, user.name) : user?.name;
+  const cartaoDetalhe = user?.subtitle
+    ? compactUserCard
+      ? contatoResumido(user.subtitle)
+      : subtituloLegivel(user.subtitle)
+    : null;
+  const cartaoInicial = compactUserCard
+    ? cartaoNome && cartaoNome !== 'Meu perfil'
+      ? nameInitial(cartaoNome)
+      : ''
+    : user?.initials;
   const [failedAvatar, setFailedAvatar] = useState('');
   const showAvatar = avatarUrl !== '' && failedAvatar !== avatarUrl;
   const pathname = usePathname();
@@ -541,8 +560,8 @@ export function PanelShellBase({
           className="h-full w-full object-cover"
           {...avatarImgProps(() => setFailedAvatar(avatarUrl))}
         />
-      ) : user?.initials ? (
-        user.initials
+      ) : cartaoInicial ? (
+        cartaoInicial
       ) : (
         // Nome sem letra no começo (ex.: celular mascarado): ícone, não "(".
         <UserRound className="h-1/2 w-1/2" aria-hidden />
@@ -572,11 +591,9 @@ export function PanelShellBase({
           <div className="flex items-center gap-3 rounded-[var(--ui-radius-card,1rem)] bg-card p-4 shadow-[var(--shadow-soft-2)]">
             {renderAvatar('size-14 text-lg')}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-lg font-medium text-foreground">{user?.name}</p>
-              {user?.subtitle ? (
-                <p className="truncate text-[0.9375rem] text-muted-foreground">
-                  {subtituloLegivel(user.subtitle)}
-                </p>
+              <p className="truncate text-lg font-medium text-foreground">{cartaoNome}</p>
+              {cartaoDetalhe ? (
+                <p className="truncate text-[0.9375rem] text-muted-foreground">{cartaoDetalhe}</p>
               ) : null}
             </div>
             {userProfileHref ? (
@@ -788,8 +805,8 @@ export function PanelShellBase({
                       className="h-full w-full object-cover"
                       {...avatarImgProps(() => setFailedAvatar(avatarUrl))}
                     />
-                  ) : user?.initials ? (
-                    user.initials
+                  ) : cartaoInicial ? (
+                    cartaoInicial
                   ) : (
                     // Nome sem letra no começo (ex.: celular mascarado): ícone, não "(".
                     <UserRound className="h-5 w-5" aria-hidden />
@@ -802,10 +819,10 @@ export function PanelShellBase({
                         href={userProfileHref}
                         className="block truncate rounded-sm text-sm font-semibold text-primary underline decoration-primary/60 underline-offset-2 transition-colors hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        {user?.name}
+                        {cartaoNome}
                       </Link>
                     ) : (
-                      <p className="truncate text-sm font-semibold text-foreground">{user?.name}</p>
+                      <p className="truncate text-sm font-semibold text-foreground">{cartaoNome}</p>
                     )}
                     {roleTag ? (
                       <span className="shrink-0 rounded bg-muted px-1.5 py-px text-[9px] font-medium uppercase leading-none tracking-wide text-muted-foreground">
@@ -814,7 +831,7 @@ export function PanelShellBase({
                     ) : null}
                   </div>
                   <p className="truncate text-xs text-muted-foreground">
-                    {user?.subtitle ? subtituloLegivel(user.subtitle) : null}
+                    {cartaoDetalhe}
                   </p>
                 </div>
                 <button
