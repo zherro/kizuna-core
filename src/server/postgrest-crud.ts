@@ -2,6 +2,7 @@ import { revalidateTag, unstable_cache } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { getAuthHeaderFromCookies, getSession } from './auth';
 import { rpcAuthMode } from './rpc-auth';
+import { GENERIC_PG_ERROR_MESSAGE, publicPgError, type PublicPgError } from './api-error';
 import { pgrstRpc, pgrstTable } from './postrest/conn';
 import { postgrestResources, postgrestRpcs, type ResourceConfig } from '@/lib/server/resources';
 import type { ResourceSeed } from '../client/hooks/resource-seed';
@@ -14,26 +15,20 @@ function getResourceConfig(resource: string) {
   return config;
 }
 
-function parsePgError(payload: unknown) {
-  const json = (payload as RecordValue | null) ?? null;
-  const code = json?.code as string | undefined;
-  const details =
-    (json?.details as string | undefined) ||
-    (json?.hint as string | undefined) ||
-    (json?.error as string | undefined);
+/**
+ * Erro do PostgREST → corpo seguro para o cliente (`publicPgError`, mesma regra do
+ * /api/postgrest/rpc): só a mensagem de erro levantado pelo app (RAISE nosso) passa; texto cru do
+ * banco (coluna inexistente, valores de outras linhas em `details`) fica no log do servidor.
+ */
+export function parsePgError(payload: unknown): PublicPgError {
+  return publicPgError(payload, GENERIC_PG_ERROR_MESSAGE, '[resources] erro do PostgREST');
+}
 
-  // 23505 = unique_violation — PostgREST's raw message ("duplicate key value violates unique
-  // constraint ...") isn't something to show a user, so translate it generically. Specific forms
-  // (e.g. displayName) can still show a more targeted message from `details` if they need to.
-  // A RAISE ... USING ERRCODE = 'unique_violation' de uma RPC já traz mensagem própria em
-  // português ("Você já avaliou este serviço.") — só a mensagem crua do Postgres é traduzida.
-  const rawMessage = json?.message as string | undefined;
-  const message =
-    code === '23505' && (!rawMessage || /duplicate key|unique constraint/i.test(rawMessage))
-      ? 'Já existe um registro com esse valor. Verifique os campos que precisam ser únicos.'
-      : (rawMessage ?? 'Erro ao processar requisicao no PostgREST.');
+/** Nome de coluna aceito em `filter.<col>`, `filter_cs.<col>` e `orderBy`. */
+const COLUMN_NAME = /^[a-z_][a-z0-9_]*$/;
 
-  return { message, details };
+export function isSafeColumnName(name: string): boolean {
+  return COLUMN_NAME.test(name);
 }
 
 function parseTotalFromContentRange(contentRange: string | null) {
@@ -234,7 +229,13 @@ export async function listResource(resource: string, request: Request) {
   );
   const offset = (page - 1) * pageSize;
   const search = (searchParams.get('search') ?? '').trim();
-  const orderBy = (searchParams.get('orderBy') ?? config?.defaultOrder ?? '').trim();
+  const requestedOrder = (searchParams.get('orderBy') ?? '').trim();
+  // Coluna de ordenação vinda do cliente só com nome simples; senão vale a ordem padrão.
+  const orderBy = (
+    requestedOrder && isSafeColumnName(requestedOrder)
+      ? requestedOrder
+      : (config?.defaultOrder ?? '')
+  ).trim();
   const orderDirection =
     (searchParams.get('orderDirection') ?? 'asc').toLowerCase() === 'desc' ? 'desc' : 'asc';
 
@@ -254,10 +255,6 @@ export async function listResource(resource: string, request: Request) {
       : { offset: String(offset) }),
   });
 
-  if (config.softDeleteField) {
-    query.set(config.softDeleteField, 'eq.false');
-  }
-
   const normalizedSearch = normalizeSearchTerm(search);
   if (normalizedSearch && config.searchableColumns.length > 0) {
     // O termo vai ENTRE ASPAS no `or=(...)`: vírgula, parênteses e ponto dentro dele são texto,
@@ -272,18 +269,38 @@ export async function listResource(resource: string, request: Request) {
     query.set('or', `(${clauses.join(',')})`);
   }
 
+  // Filtros do cliente: só nomes de coluna simples — nada de `select`, `order`, `or`, `limit`
+  // ou outros parâmetros do PostgREST (que não casam com o padrão: têm de ser uma coluna).
+  const reserved = new Set([
+    'select',
+    'order',
+    'limit',
+    'offset',
+    'or',
+    'and',
+    'not',
+    'on_conflict',
+    'columns',
+  ]);
   for (const [key, value] of searchParams.entries()) {
     if (key.startsWith('filter_cs.')) {
       const field = key.slice('filter_cs.'.length).trim();
       const filterValue = value.trim();
-      if (field && filterValue) query.set(field, `cs.${filterValue}`);
+      if (field && filterValue && isSafeColumnName(field) && !reserved.has(field)) {
+        query.set(field, `cs.${filterValue}`);
+      }
       continue;
     }
     if (!key.startsWith('filter.')) continue;
     const field = key.slice('filter.'.length).trim();
     const filterValue = value.trim();
-    if (!field || !filterValue) continue;
+    if (!field || !filterValue || !isSafeColumnName(field) || reserved.has(field)) continue;
     query.set(field, `eq.${parseFilterValue(filterValue)}`);
+  }
+
+  // Depois dos filtros do cliente: `filter.<softDeleteField>=true` não traz o que foi apagado.
+  if (config.softDeleteField) {
+    query.set(config.softDeleteField, 'eq.false');
   }
 
   let items: ReturnType<typeof mapRows>;
@@ -299,10 +316,7 @@ export async function listResource(resource: string, request: Request) {
     } catch (error) {
       if (error instanceof PublicListError) {
         const err = parsePgError(error.body);
-        return NextResponse.json(
-          { message: err.message, details: err.details },
-          { status: error.status }
-        );
+        return NextResponse.json(err, { status: error.status });
       }
       throw error;
     }
@@ -325,10 +339,7 @@ export async function listResource(resource: string, request: Request) {
 
     if (!response.ok) {
       const err = parsePgError(payload);
-      return NextResponse.json(
-        { message: err.message, details: err.details },
-        { status: response.status }
-      );
+      return NextResponse.json(err, { status: response.status });
     }
 
     items = mapRows(config, payload);
@@ -388,9 +399,7 @@ export async function createResource(resource: string, request: Request) {
   }
 
   const schemaHeaders = getSchemaHeaders(config, 'POST');
-  const upsert = config.upsertOn
-    ? `&on_conflict=${encodeURIComponent(config.upsertOn)}`
-    : '';
+  const upsert = config.upsertOn ? `&on_conflict=${encodeURIComponent(config.upsertOn)}` : '';
   const response = await pgrstTable(
     `/${config.table}?select=${encodeURIComponent(config.select)}${upsert}`,
     {
@@ -414,10 +423,7 @@ export async function createResource(resource: string, request: Request) {
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   const [created] = mapRows(config, payload);
@@ -462,10 +468,7 @@ export async function getResourceById(resource: string, id: string) {
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   const [item] = mapRows(config, payload);
@@ -545,10 +548,7 @@ export async function updateResource(
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   const [updated] = mapRows(config, payload);
@@ -599,10 +599,7 @@ export async function deleteResource(resource: string, id: string) {
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   const deletedRows = Array.isArray(payload) ? payload : [];
@@ -752,10 +749,7 @@ export async function executeRpcResource(resource: string, request: Request) {
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   return NextResponse.json({ items: Array.isArray(payload) ? payload : [], payload });

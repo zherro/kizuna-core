@@ -8,6 +8,7 @@ import { postgrestResources } from '@/lib/server/resources';
 import { pgrstTable } from './postrest/conn';
 import {
   listResource,
+  parsePgError,
   normalizeSearchTerm,
   pickToggleInput,
   quotePostgrestValue,
@@ -127,12 +128,153 @@ describe('busca: filtro or=(...) do PostgREST', () => {
 
   it('termo comum continua buscando com curinga; número também procura nas colunas numéricas', async () => {
     expect(await orFor('pintor')).toBe('(title.ilike."*pintor*",description.ilike."*pintor*")');
-    expect(await orFor('42')).toBe(
-      '(title.ilike."*42*",description.ilike."*42*",code.eq.42)'
-    );
+    expect(await orFor('42')).toBe('(title.ilike."*42*",description.ilike."*42*",code.eq.42)');
   });
 
   it('só asteriscos/espaços → sem filtro', async () => {
     expect(await orFor(' ** ')).toBeNull();
+  });
+});
+
+describe('erros do PostgREST não vazam texto do banco (R3-3)', () => {
+  const tableMock = vi.mocked(pgrstTable);
+  (postgrestResources as Record<string, unknown>).cats = {
+    table: 'categories',
+    select: 'id,name',
+    primaryKey: 'id',
+    searchableColumns: [],
+    defaultOrder: 'name',
+    listRequiresAuth: false,
+    softDeleteField: 'deleted',
+  };
+
+  function pgError(status: number, body: unknown) {
+    tableMock.mockReset();
+    tableMock.mockResolvedValue(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+  }
+
+  it('coluna inexistente: status mantido, mensagem genérica, sem details', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    pgError(400, {
+      code: '42703',
+      message: 'column categories.xyz does not exist',
+      details: null,
+      hint: null,
+    });
+    const res = await listResource(
+      'cats',
+      new Request('http://x/api/resources/cats?filter.name=a')
+    );
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body).toEqual({ message: 'Não deu para concluir. Tente de novo.' });
+    expect(JSON.stringify(body)).not.toContain('categories');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('erro levantado pelo app (P0001) mantém a frase e o detail', () => {
+    expect(
+      parsePgError({ code: 'P0001', message: 'Escolha uma cidade atendida.', details: 'x' })
+    ).toEqual({ message: 'Escolha uma cidade atendida.', code: 'P0001', details: 'x' });
+  });
+
+  it('unique (23505) vira frase amigável com code e nome da constraint, sem os valores', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const out = parsePgError({
+      code: '23505',
+      message: 'duplicate key value violates unique constraint "users_email_key"',
+      details: 'Key (email)=(outra@pessoa.com) already exists.',
+    });
+    expect(out).toEqual({
+      message: 'Já existe um registro com esse valor. Verifique os campos que precisam ser únicos.',
+      code: '23505',
+      constraint: 'users_email_key',
+    });
+    expect(
+      parsePgError({
+        code: '23505',
+        message: 'duplicate key value violates unique constraint "pages_slug_key"',
+      }).message
+    ).toMatch(/slug/);
+    // RAISE ... USING ERRCODE = 'unique_violation' de função nossa: frase própria passa.
+    expect(parsePgError({ code: '23505', message: 'Você já avaliou este serviço.' }).message).toBe(
+      'Você já avaliou este serviço.'
+    );
+    warn.mockRestore();
+  });
+
+  it('check (23514) devolve a constraint para a tela escolher a frase; RLS (42501) genérica', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(
+      parsePgError({
+        code: '23514',
+        message:
+          'new row for relation "ad_campaigns" violates check constraint "ad_campaigns_daily_chk"',
+        details: 'Failing row contains (1, 2, 3).',
+      })
+    ).toEqual({
+      message: 'Algum valor não é aceito. Confira os campos e tente de novo.',
+      code: '23514',
+      constraint: 'ad_campaigns_daily_chk',
+    });
+    expect(
+      parsePgError({
+        code: '42501',
+        message: 'new row violates row-level security policy for table "x"',
+      })
+    ).toEqual({ message: 'Você não tem permissão para fazer isso.', code: '42501' });
+    warn.mockRestore();
+  });
+});
+
+describe('filtros e ordenação do cliente (R3-3)', () => {
+  const tableMock = vi.mocked(pgrstTable);
+  (postgrestResources as Record<string, unknown>).itens = {
+    table: 'itens',
+    select: 'id,name',
+    primaryKey: 'id',
+    searchableColumns: [],
+    defaultOrder: 'name',
+    listRequiresAuth: false,
+    softDeleteField: 'deleted',
+  };
+
+  async function queryFor(qs: string): Promise<URLSearchParams> {
+    tableMock.mockReset();
+    tableMock.mockResolvedValue(
+      new Response('[]', { status: 200, headers: { 'content-range': '*/0' } })
+    );
+    await listResource('itens', new Request(`http://x/api/resources/itens?${qs}`));
+    return new URLSearchParams(String(tableMock.mock.calls[0]![0]).split('?')[1]);
+  }
+
+  it('filter.<softDeleteField> não traz o que foi apagado', async () => {
+    const q = await queryFor('filter.deleted=true');
+    expect(q.getAll('deleted')).toEqual(['eq.false']);
+  });
+
+  it('nomes fora de ^[a-z_][a-z0-9_]*$ ou parâmetros do PostgREST são ignorados', async () => {
+    const q = await queryFor(
+      'filter.select=*&filter.or=(id.gt.0)&filter.Name=x&filter.a%2Cb=1&filter_cs.x-y=%7B1%7D&filter.city=cuiaba'
+    );
+    expect(q.get('select')).toBe('id,name');
+    expect(q.get('or')).toBeNull();
+    expect(q.has('Name')).toBe(false);
+    expect(q.has('a,b')).toBe(false);
+    expect(q.has('x-y')).toBe(false);
+    expect(q.get('city')).toBe('eq.cuiaba');
+  });
+
+  it('orderBy inválido cai na ordem padrão', async () => {
+    expect((await queryFor('orderBy=name;drop')).get('order')).toBe('name.asc,id.asc');
+    expect((await queryFor('orderBy=created_at&orderDirection=desc')).get('order')).toBe(
+      'created_at.desc,id.desc'
+    );
   });
 });

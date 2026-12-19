@@ -73,7 +73,7 @@ describe('cache no servidor das listagens públicas', () => {
     });
     const res = await listResource('cats', req());
     expect(res.status).toBe(503);
-    expect((await res.json()).message).toBe('indisponível');
+    expect((await res.json()).message).toBe('Não deu para concluir. Tente de novo.');
   });
 
   it('gravar (create) invalida a tag das listagens públicas', async () => {

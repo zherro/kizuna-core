@@ -11,6 +11,7 @@ import { isThumbMarkMissing, thumbMark, withoutThumbMark } from './image/mark';
 import { readImageDimensions } from './image-dimensions';
 import { verifySession } from './auth';
 import { pgrstTable } from './postrest/conn';
+import { publicPgError } from './api-error';
 
 export type StorageFileRecord = {
   id: string;
@@ -189,12 +190,13 @@ function makeStoragePath(purpose: string, originalName: string) {
   return `${purpose}/${year}/${month}/${randomUUID()}-${safeName}`;
 }
 
-function parsePgErrorMessage(payload: unknown, fallback: string) {
-  const pg = (payload as PgErrorPayload | null) ?? null;
-  const base = pg?.message?.trim() || fallback;
-  const details = pg?.details?.trim() || pg?.hint?.trim() || pg?.error?.trim() || '';
-  if (!details) return base;
-  return `${base} (${details})`;
+/**
+ * Mensagem que pode chegar à pessoa: só a de erro levantado pelo app (`publicPgError`); o texto cru
+ * do PostgREST (tabela, coluna, valores em `details`) vai só para o log do servidor.
+ */
+export function parsePgErrorMessage(payload: unknown, fallback: string) {
+  return publicPgError(payload as PgErrorPayload | null, fallback, '[storage] erro do PostgREST')
+    .message;
 }
 
 function mapFileRecord(input: Record<string, unknown>): StorageFileRecord {
