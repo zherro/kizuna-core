@@ -67,10 +67,54 @@ export async function optimizeImage(
       .resize(cfg.width, cfg.height, { fit: cfg.fit, withoutEnlargement: cfg.fit === 'inside' })
       .webp({ quality: cfg.quality, effort: 4 })
       .toBuffer({ resolveWithObject: true });
-    return { buffer: data, mimeType: 'image/webp', width: info.width, height: info.height, optimized: true };
+    return {
+      buffer: data,
+      mimeType: 'image/webp',
+      width: info.width,
+      height: info.height,
+      optimized: true,
+    };
   } catch (error) {
     console.error('[image] optimize_failed', error instanceof Error ? error.message : error);
     return original;
+  }
+}
+
+/** Mensagem para o usuário quando a foto não dá para ler/limpar (HEIC sem decodificador, TIFF,
+ * BMP, arquivo corrompido ou com MIME falso). */
+export const IMAGE_UNREADABLE_MESSAGE = 'Não conseguimos ler essa foto. Envie em JPG ou PNG.';
+
+/**
+ * Só tira os metadados (EXIF com GPS, XMP, IPTC, comentários), sem redimensionar nem mudar o
+ * formato: o sharp regrava a imagem e, sem `keepMetadata`/`withMetadata`, não copia nada disso.
+ * Usado quando o cliente pede `optimizeImages=false` (GIF animado continua animado). Devolve
+ * `null` se o formato não for suportado ou o sharp não conseguir ler — quem chama recusa.
+ */
+export async function stripImageMetadata(
+  input: Buffer,
+  mimeType: string | null
+): Promise<OptimizedImage | null> {
+  if (!isOptimizableImage(mimeType)) return null;
+  const mime = (mimeType as string).toLowerCase();
+  try {
+    const animated = mime === 'image/gif' || mime === 'image/webp';
+    let pipeline = sharp(input, { animated }).rotate();
+    if (mime === 'image/jpeg') pipeline = pipeline.jpeg({ quality: 90, mozjpeg: true });
+    else if (mime === 'image/png') pipeline = pipeline.png();
+    else if (mime === 'image/webp') pipeline = pipeline.webp({ quality: 90 });
+    else if (mime === 'image/avif') pipeline = pipeline.avif({ quality: 70 });
+    else pipeline = pipeline.gif();
+    const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
+    return {
+      buffer: data,
+      mimeType: mime,
+      width: info.width,
+      height: info.pageHeight ?? info.height,
+      optimized: true,
+    };
+  } catch (error) {
+    console.error('[image] strip_failed', error instanceof Error ? error.message : error);
+    return null;
   }
 }
 
@@ -132,6 +176,10 @@ export function createImageOptimizeHandler(
     const presetRaw = String(form?.get('preset') ?? 'default');
     const preset = (presetRaw in IMAGE_PRESETS ? presetRaw : 'default') as ImagePreset;
     const out = await optimizeImage(Buffer.from(await file.arrayBuffer()), file.type, preset);
+    // O sharp não leu: não devolve o original (ele ainda teria os metadados, GPS incluso).
+    if (!out.optimized) {
+      return Response.json({ message: IMAGE_UNREADABLE_MESSAGE }, { status: 422 });
+    }
     return new Response(new Uint8Array(out.buffer), {
       headers: {
         'Content-Type': out.mimeType,
