@@ -10,12 +10,14 @@ export function MessageList({
   hasMore,
   onLoadOlder,
   onRetry,
+  onReport,
 }: {
   messages: ChatMessage[];
   me: string;
   hasMore: boolean;
   onLoadOlder: () => void;
   onRetry: (clientToken?: string) => void;
+  onReport?: (message: ChatMessage) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const lastCount = useRef(0);
@@ -55,7 +57,7 @@ export function MessageList({
             </span>
           </div>
           {group.items.map((m) => (
-            <MessageBubble key={m.uid} message={m} me={me} onRetry={onRetry} />
+            <MessageBubble key={m.uid} message={m} me={me} onRetry={onRetry} onReport={onReport} />
           ))}
         </section>
       ))}
