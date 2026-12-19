@@ -207,7 +207,8 @@ describe('expiração volta para o root', () => {
         req('POST', path, { session: expirado(), session_root: root })
       );
       expect(res.status).toBe(403);
-      expect(res.headers.get('cache-control')).toBe('no-store');
+      // Troca de cookie de sessão: o proxy força `private, no-store`.
+      expect(res.headers.get('cache-control')).toBe('private, no-store');
       expect(await res.json()).toEqual({
         message: 'A visualização terminou; você voltou para a sua conta. Nada foi salvo.',
       });

@@ -241,6 +241,9 @@ async function resolveSession(token: string | undefined): Promise<ResolvedSessio
  * `export const config = { matcher: [...] }` (the matcher must stay literal in the
  * project file so Next can statically analyse it).
  */
+/** `Cache-Control` de toda resposta do proxy que mexe em cookie de sessão. */
+export const SESSION_COOKIE_CACHE_CONTROL = 'private, no-store';
+
 export function createKizunaProxy(options: KizunaProxyOptions = {}) {
   const protectedPrefixes = options.protectedPrefixes ?? ['/painel'];
   const authPages = options.authPages ?? ['/login', '/registre-se'];
@@ -320,6 +323,15 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
       }
       if (backToRoot) {
         response.cookies.set({ name: VER_COMO_COOKIE_ROOT, value: '', path: '/', maxAge: 0 });
+      }
+      // Resposta que grava/apaga cookie de sessão NUNCA pode ir para cache compartilhado (CDN,
+      // proxy reverso): o `Set-Cookie: session=<JWT>` de uma pessoa seria servido a outras.
+      // Vale também para páginas ISR (`s-maxage`) e listas públicas (`public, s-maxage`): no Next
+      // 16 os headers do proxy entram na resposta ANTES da renderização, e tanto
+      // `sendRenderResult` (páginas) quanto `sendResponse` (route handlers) não sobrescrevem um
+      // `Cache-Control` já presente — o daqui vence.
+      if (staleSession || refreshedToken || backToRoot) {
+        response.headers.set('Cache-Control', SESSION_COOKIE_CACHE_CONTROL);
       }
       return response;
     };

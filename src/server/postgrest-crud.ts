@@ -101,6 +101,18 @@ function getSchemaHeaders(config: ResourceConfig, method: 'GET' | 'POST' | 'PATC
   return headers;
 }
 
+/** Resposta com dado ou cookie de usuário: nem CDN nem proxy compartilhado guardam. */
+export const PRIVATE_NO_STORE = 'private, no-store';
+
+/** A requisição trouxe cookie de sessão? (fora de contexto do Next — scripts/testes — conta como não). */
+async function hasSessionCookie(): Promise<boolean> {
+  try {
+    return (await getAuthHeaderFromCookies()) !== null;
+  } catch {
+    return false;
+  }
+}
+
 async function ensureAuthenticated() {
   const session = await getSession();
   if (!session) {
@@ -355,9 +367,14 @@ export async function listResource(resource: string, request: Request) {
     totalPages,
   });
   // Listagem pública marcada como cacheável: navegador guarda 1/5 do TTL, CDN o TTL inteiro e
-  // serve velho enquanto renova. Nunca em recurso autenticado (resposta por usuário).
-  if (config.publicCacheSeconds && config.listRequiresAuth === false) {
-    const ttl = config.publicCacheSeconds;
+  // serve velho enquanto renova. Só para visitante ANÔNIMO: com sessão (recurso autenticado ou
+  // listagem pública pedida por quem está logado) a resposta é `private, no-store` — o proxy pode
+  // ter anexado um `Set-Cookie: session=...` renovado, que um cache compartilhado não pode guardar.
+  const withSession = authHeader !== null || (await hasSessionCookie());
+  if (withSession) {
+    result.headers.set('Cache-Control', PRIVATE_NO_STORE);
+  } else if (cacheTtl) {
+    const ttl = cacheTtl;
     result.headers.set(
       'Cache-Control',
       `public, max-age=${Math.floor(ttl / 5)}, s-maxage=${ttl}, stale-while-revalidate=${ttl * 2}`
@@ -435,6 +452,13 @@ export async function createResource(resource: string, request: Request) {
 }
 
 export async function getResourceById(resource: string, id: string) {
+  const response = await getResourceByIdUncached(resource, id);
+  // Registro lido com a sessão do usuário: nunca em cache compartilhado.
+  response.headers.set('Cache-Control', PRIVATE_NO_STORE);
+  return response;
+}
+
+async function getResourceByIdUncached(resource: string, id: string) {
   const authState = await ensureAuthenticated();
   if (authState.error) return authState.error;
 

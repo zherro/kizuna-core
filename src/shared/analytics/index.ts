@@ -5,3 +5,4 @@ export * from './ip';
 export * from './channel';
 export * from './utm';
 export * from './site';
+export * from './path-mask';
