@@ -14,6 +14,7 @@ Carteira pré-paga por conta (`tenant_id`), impulsionar anúncios e banners pago
 | `0003_boost_metrics_placement.sql` | métricas do impulsionado por lugar (patrocinado × orgânico) |
 | `0004_marketing_credits.sql` | `credit_bonus` e `reversal`, trava de saldo, extrato `vw_wallet_statement` (v1.3.0) |
 | `0005_marketing_live_until_paid.sql` | parado continua no ar até o fim do dia pago; `committed_cents` só com reserva; coluna `purchased_cents` (v1.4.0) |
+| `0006_marketing_stop_policy.sql` | segurança: uma policy de UPDATE só em `ad_campaigns` (parar e devolver com WITH CHECK completo) + policies restritivas — parar nunca devolve dia já começado, salvo banner reprovado e nunca exibido (v1.5.0) |
 
 ## Modelo
 

@@ -145,7 +145,7 @@ function ReviewCard({ creative: c, campaigns, onDone }: { creative: CreativeRow;
     try {
       await send('POST', '/api/resources/ad_creative_reviews', { creativeId: c.id, status: 'rejected', reason: reason.trim() }, 'Não foi possível reprovar o banner.');
       // Reprovado nunca foi ao ar: para cada campanha em `starts_on` (0 dias) — o valor inteiro volta
-      // ao saldo do anunciante (policy ad_campaigns_refund_rejected, marketing 0002).
+      // ao saldo do anunciante (policy ad_campaigns_stop, marketing 0006).
       const failed: string[] = [];
       for (const k of campaigns) {
         try {
