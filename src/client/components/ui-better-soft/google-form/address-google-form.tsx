@@ -492,6 +492,11 @@ export function AddressForm({
   const resolved = Boolean(address.street.trim() || address.city.trim());
   // Cidade obrigatória: escolhida na lista (com IBGE) ou, com a lista fora do ar, digitada.
   const cityOk = Boolean(address.cityIbge) || (cityListFailed && Boolean(address.city.trim() && address.state));
+  // Endereço já veio do CEP (busca ou `value` de fora com CEP + cidade): rua e número obrigatórios
+  // vazios ficam em vermelho na hora, sem esperar o salvar. Antes do CEP, nada é erro.
+  const filledByCep = address.postalCode.replace(/\D/g, '').length === 8 && Boolean(address.city.trim());
+  const streetError = filledByCep && !address.street.trim() ? 'Preencha a rua' : undefined;
+  const numberError = filledByCep && !address.number.trim() ? 'Preencha o número' : undefined;
 
   const cepField = (
     <div>
@@ -645,6 +650,7 @@ export function AddressForm({
           label="Endereço"
           value={address.street}
           disabled={fieldDisabled}
+          error={streetError}
           onChange={(value) =>
             updateAddress({
               street: value,
@@ -656,6 +662,7 @@ export function AddressForm({
           label="Número"
           value={address.number}
           disabled={fieldDisabled}
+          error={numberError}
           onChange={(value) =>
             updateAddress({
               number: value,
@@ -1222,15 +1229,19 @@ function Field({
   label,
   value,
   disabled,
+  error,
   onChange,
 }: {
   label: string;
   value: string;
   disabled?: boolean;
+  /** Obrigatório vazio: borda vermelha, `aria-invalid` e a frase embaixo. */
+  error?: string;
   onChange?: (value: string) => void;
 }) {
   // Rótulo ligado ao campo: leitor de tela anuncia "Número", e tocar no rótulo foca o input.
   const id = useId();
+  const errorId = `${id}-error`;
   return (
     <div>
       <label
@@ -1249,8 +1260,15 @@ function Field({
         value={value}
         disabled={disabled}
         onChange={(event) => onChange?.(event.target.value)}
-        className={inputClass}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        className={cn(inputClass, error && 'border-destructive')}
       />
+      {error && (
+        <p id={errorId} className="mt-1.5 text-xs text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

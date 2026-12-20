@@ -104,6 +104,50 @@ describe('AddressForm — CEP abre o painel lateral', () => {
   });
 });
 
+describe('AddressForm — obrigatórios vazios em vermelho depois do CEP', () => {
+  it('form vazio: nada em vermelho', () => {
+    render(<AddressForm />);
+    expect(input('Número').getAttribute('aria-invalid')).toBeNull();
+    expect(input('Endereço').getAttribute('aria-invalid')).toBeNull();
+    expect(screen.queryByText('Preencha o número')).toBeNull();
+  });
+
+  it('CEP preenche rua: o número fica em vermelho na hora e some ao preencher', async () => {
+    stubFetch({ cep: { status: 200, body: { street: 'Avenida X', neighborhood: 'Centro', city: 'Cuiabá', state: 'MT', ibge: '5103403' } } });
+    render(<AddressForm />);
+    fireEvent.change(input('CEP'), { target: { value: '78048000' } });
+    expect(await screen.findByText('Preencha o número')).toBeTruthy();
+    expect(input('Número').getAttribute('aria-invalid')).toBe('true');
+    expect(input('Número').className).toMatch(/border-destructive/);
+    expect(input('Endereço').getAttribute('aria-invalid')).toBeNull();
+    expect(input('Complemento').getAttribute('aria-invalid')).toBeNull();
+    fireEvent.change(input('Número'), { target: { value: '12' } });
+    expect(screen.queryByText('Preencha o número')).toBeNull();
+    expect(input('Número').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('CEP geral da cidade (sem rua): rua e número em vermelho', async () => {
+    stubFetch({ cep: { status: 200, body: { city: 'Cuiabá', state: 'MT', ibge: '5103403' } } });
+    render(<AddressForm />);
+    fireEvent.change(input('CEP'), { target: { value: '78000000' } });
+    expect(await screen.findByText('Preencha a rua')).toBeTruthy();
+    expect(screen.getByText('Preencha o número')).toBeTruthy();
+  });
+
+  it('value de fora com CEP e cidade, sem número (compacto): vermelho no painel', () => {
+    stubFetch({ cities: { status: 200, body: CITIES } });
+    render(
+      <AddressForm
+        layout="compact"
+        autoOpen
+        value={{ street: 'Rua A', postalCode: '78048000', city: 'Cuiabá', state: 'MT', cityIbge: '5103403' }}
+      />
+    );
+    expect(screen.getByText('Preencha o número')).toBeTruthy();
+    expect(input('Número').getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
 describe('AddressForm — cidade obrigatória na lista', () => {
   it('UF + cidade pesquisável: a cidade escolhida leva o código IBGE e libera o Concluir', async () => {
     stubFetch({ cep: { status: 404 }, cities: { status: 200, body: CITIES } });
