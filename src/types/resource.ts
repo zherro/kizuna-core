@@ -46,6 +46,13 @@ export type ResourceConfig = {
   requiredFields?: string[];
   softDeleteField?: string;
   /**
+   * Colunas extras aceitas em `filter.<col>`, `filter_cs.<col>` e `orderBy` além das que o `select`
+   * já devolve (+ busca, PK, soft delete e ordem padrão). Fora dessa lista a rota responde 400:
+   * filtrar por coluna escondida vira oráculo do valor dela. Ex.: `['tenant_id']` para a tela
+   * filtrar as próprias linhas por uma coluna que não precisa sair na resposta.
+   */
+  filterableColumns?: string[];
+  /**
    * Colunas booleanas que aceitam PATCH parcial: corpo SÓ com essas chaves vai direto ao PostgREST,
    * sem `mapInput` nem `requiredFields` (que preencheriam o resto do registro com padrões). Ex.:
    * `['active']` — o switch de ativar/inativar da listagem. RLS/triggers continuam valendo.

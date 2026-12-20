@@ -25,6 +25,9 @@ export const resourceServices: Record<string, ResourceConfig> = {
     primaryKey: 'id',
     defaultOrder: 'created_at',
     searchableColumns: ['title', 'description'],
+    // Fora do `select`, mas filtradas pelas telas: `tenant_id` = "meus anúncios" (meus-servicos,
+    // marketing, métricas) e `category_group_id` = filtro de grupo em /painel/meus-servicos.
+    filterableColumns: ['tenant_id', 'category_group_id'],
     requiredFields: ['title', 'category_id'],
     // switch "Ativo" em /painel/meus-servicos: inativar é a exclusão lógica feita pelo próprio dono
     toggleFields: ['active'],

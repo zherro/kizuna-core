@@ -103,6 +103,13 @@ function mapStatus(status: string | undefined): WebhookEvent['status'] | null {
   }
 }
 
+type PixStatus = { id?: string; status?: string; amount?: number | null; paidAmount?: number | null };
+
+/** GET /transparents/check — status do PIX na AbacatePay (lança se a API falhar). */
+function fetchPixStatus(cfg: Config, externalId: string): Promise<PixStatus> {
+  return api<PixStatus>(cfg, `/transparents/check?id=${encodeURIComponent(externalId)}`);
+}
+
 // Limites conservadores: a doc da v2 não documenta o tamanho de externalId/metadata e diverge sobre
 // a descrição (140 na página de PIX × 500 na especificação); emoji é recusado.
 const MAX_EXTERNAL_ID = 64;
@@ -229,18 +236,26 @@ export const abacatePayProvider: PaymentProvider = {
     if (payload.event !== 'transparent.completed') return null;
     const t = payload.data?.transparent;
     if (!t?.id || t.status !== 'PAID') return null;
-    const amount = typeof t.paidAmount === 'number' ? t.paidAmount : t.amount;
-    if (typeof amount !== 'number' || !Number.isInteger(amount)) return null;
+    const bodyAmount = typeof t.paidAmount === 'number' ? t.paidAmount : t.amount;
+    if (typeof bodyAmount !== 'number' || !Number.isInteger(bodyAmount)) return null;
+
+    // 3) Confirmação no provedor: secret na query pode vazar (log de proxy) e a chave do HMAC é
+    // pública, então o corpo sozinho não prova que pagou. Pergunta à API (`/transparents/check`,
+    // a mesma do `checkStatus`) com a NOSSA chave. Se a consulta falhar, a exceção sobe: o handler
+    // responde não-2xx e a AbacatePay reentrega — nunca marca pago sem a confirmação.
+    const confirmed = await fetchPixStatus(cfg, t.id);
+    if (confirmed.id && confirmed.id !== t.id) return null;
+    if (mapStatus(confirmed.status) !== 'paid') return null;
+    // Valor: o da API quando vier (mais confiável que o corpo); senão o do corpo, que o settle confere.
+    const apiAmount = typeof confirmed.paidAmount === 'number' ? confirmed.paidAmount : confirmed.amount;
+    const amount = typeof apiAmount === 'number' && Number.isInteger(apiAmount) ? apiAmount : bodyAmount;
     return { externalId: t.id, status: 'paid', amountCents: amount };
   },
 
   /** Consulta o status (GET /transparents/check) — cobre a expiração, que não tem webhook. */
   async checkStatus(externalId: string): Promise<WebhookEvent | null> {
     const cfg = requireConfig();
-    const data = await api<{ id: string; status: string }>(
-      cfg,
-      `/transparents/check?id=${encodeURIComponent(externalId)}`,
-    );
+    const data = await fetchPixStatus(cfg, externalId);
     const status = mapStatus(data.status);
     // Sem valor na resposta: o settle credita o valor da própria intent (a cobrança foi criada com ele).
     return status ? { externalId, status } : null;

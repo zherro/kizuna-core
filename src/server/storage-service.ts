@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  IMAGE_TOO_LARGE_MESSAGE,
   IMAGE_UNREADABLE_MESSAGE,
   isOptimizableImage,
   optimizeImageWithThumbnail,
@@ -358,7 +359,7 @@ async function uploadSingleFilePostgres(args: {
         projectThumbPreset
       );
       if (!optimized.image.optimized) {
-        throw new Error(IMAGE_UNREADABLE_MESSAGE);
+        throw new Error(optimized.image.tooLarge ? IMAGE_TOO_LARGE_MESSAGE : IMAGE_UNREADABLE_MESSAGE);
       }
       finalBuffer = optimized.image.buffer;
       finalMime = optimized.image.mimeType;

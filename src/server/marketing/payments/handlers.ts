@@ -208,7 +208,14 @@ export function createPaymentWebhookHandler(db: ServiceDb = serviceDb) {
     const provider = getPaymentProvider(providerId);
     if (!provider || provider.id !== providerId) return NextResponse.json({ ok: false }, { status: 404 });
 
-    const event = await provider.verifyWebhook(request).catch(() => null);
+    // `null` = inválido/irrelevante (400). Exceção = falha transitória (ex.: a confirmação no
+    // provedor não respondeu): 502 para o provedor reentregar, sem liquidar nada.
+    let event: Awaited<ReturnType<typeof provider.verifyWebhook>>;
+    try {
+      event = await provider.verifyWebhook(request);
+    } catch {
+      return NextResponse.json({ ok: false }, { status: 502 });
+    }
     if (!event) return NextResponse.json({ ok: false }, { status: 400 });
 
     if (!hasServiceAccess()) return NextResponse.json({ ok: false }, { status: 503 });

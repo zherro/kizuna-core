@@ -7,6 +7,7 @@ vi.mock('./postrest/conn', () => ({ pgrstRpc: vi.fn(), pgrstTable: vi.fn() }));
 import { postgrestResources } from '@/lib/server/resources';
 import { pgrstTable } from './postrest/conn';
 import {
+  allowedFilterColumns,
   listResource,
   parsePgError,
   normalizeSearchTerm,
@@ -243,6 +244,7 @@ describe('filtros e ordenação do cliente (R3-3)', () => {
     defaultOrder: 'name',
     listRequiresAuth: false,
     softDeleteField: 'deleted',
+    filterableColumns: ['city', 'created_at'],
   };
 
   async function queryFor(qs: string): Promise<URLSearchParams> {
@@ -276,5 +278,89 @@ describe('filtros e ordenação do cliente (R3-3)', () => {
     expect((await queryFor('orderBy=created_at&orderDirection=desc')).get('order')).toBe(
       'created_at.desc,id.desc'
     );
+  });
+});
+
+describe('filtro/ordenação só por coluna liberada (R6-7)', () => {
+  const tableMock = vi.mocked(pgrstTable);
+  (postgrestResources as Record<string, unknown>).avaliacoes = {
+    table: 'reviews',
+    select:
+      'id,domain,reference_id,rating,author_name:author_name_publico,created_at::text,extras->>codigo,review_tag_links(tag_slug_snapshot),dono:profiles!fk(nome)',
+    primaryKey: 'id',
+    searchableColumns: ['comment'],
+    defaultOrder: 'created_at.desc',
+    listRequiresAuth: false,
+    softDeleteField: 'deleted',
+    filterableColumns: ['tenant_id'],
+  };
+  (postgrestResources as Record<string, unknown>).tudo = {
+    table: 'tudo',
+    select: '*',
+    primaryKey: 'id',
+    searchableColumns: [],
+    listRequiresAuth: false,
+  };
+
+  async function call(resource: string, qs: string) {
+    tableMock.mockReset();
+    tableMock.mockResolvedValue(
+      new Response('[]', { status: 200, headers: { 'content-range': '*/0' } })
+    );
+    return listResource(resource, new Request(`http://x/api/resources/${resource}?${qs}`));
+  }
+
+  it('allowedFilterColumns: colunas reais do select + busca, PK, soft delete, ordem e extras', () => {
+    const allowed = allowedFilterColumns(
+      (postgrestResources as Record<string, never>).avaliacoes
+    );
+    expect([...(allowed ?? [])].sort()).toEqual(
+      [
+        'author_name_publico',
+        'comment',
+        'created_at',
+        'deleted',
+        'domain',
+        'extras',
+        'id',
+        'rating',
+        'reference_id',
+        'tenant_id',
+      ].sort()
+    );
+    // alias, embed e nome da relação não entram
+    expect(allowed?.has('author_name')).toBe(false);
+    expect(allowed?.has('review_tag_links')).toBe(false);
+    expect(allowed?.has('dono')).toBe(false);
+    expect(allowedFilterColumns((postgrestResources as Record<string, never>).tudo)).toBeNull();
+  });
+
+  it.each([
+    'filter.author_name=Maria Silva',
+    'filter.id_customer=00000000-0000-0000-0000-000000000001',
+    'filter_cs.author_name={Maria}',
+    'orderBy=id_customer',
+  ])('coluna escondida (%s) → 400 sem consultar o banco', async (qs) => {
+    const res = await call('avaliacoes', qs);
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toMatch(/não é permitido/);
+    expect(tableMock).not.toHaveBeenCalled();
+  });
+
+  it('colunas liberadas passam', async () => {
+    const res = await call(
+      'avaliacoes',
+      'filter.domain=service&filter.reference_id=7&filter.tenant_id=t1&filter.author_name_publico=Maria S.&orderBy=created_at'
+    );
+    expect(res.status).toBe(200);
+    const q = new URLSearchParams(String(tableMock.mock.calls[0]![0]).split('?')[1]);
+    expect(q.get('domain')).toBe('eq.service');
+    expect(q.get('tenant_id')).toBe('eq.t1');
+    expect(q.get('order')).toBe('created_at.asc,id.asc');
+  });
+
+  it('select "*" aceita qualquer coluna de nome simples', async () => {
+    const res = await call('tudo', 'filter.qualquer=1&orderBy=outra');
+    expect(res.status).toBe(200);
   });
 });

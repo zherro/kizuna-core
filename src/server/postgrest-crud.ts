@@ -31,6 +31,71 @@ export function isSafeColumnName(name: string): boolean {
   return COLUMN_NAME.test(name);
 }
 
+/**
+ * Colunas REAIS (top-level) do `select` do recurso: `col`, `alias:col` → `col`, `col::text` → `col`,
+ * `col->>chave` → `col`. Embeds (`rel(...)`, `alias:rel!fk(...)`, `...rel(...)`) não entram — o
+ * filtro genérico só aceita coluna da própria tabela. `*` → `null` (todas as colunas já saem).
+ */
+export function selectColumns(select: string): Set<string> | null {
+  const out = new Set<string>();
+  let depth = 0;
+  let current = '';
+  const items: string[] = [];
+  for (const ch of select) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) {
+      items.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  items.push(current);
+  for (const raw of items) {
+    const item = raw.trim();
+    if (!item || item.includes('(') || item.startsWith('...')) continue;
+    if (item === '*') return null;
+    // `alias:col` (um `:` só); `::` é cast, não alias.
+    const noCast = item.split('::')[0];
+    const colon = noCast.indexOf(':');
+    const source = colon >= 0 ? noCast.slice(colon + 1) : noCast;
+    const column = source.split('->')[0].trim();
+    if (isSafeColumnName(column)) out.add(column);
+  }
+  return out;
+}
+
+/**
+ * Colunas que o cliente pode usar em `filter.<col>`, `filter_cs.<col>` e `orderBy`: as que o
+ * próprio recurso já devolve (`select`), as de busca, a PK, o soft delete, a ordem padrão e as
+ * liberadas em `filterableColumns`. Sem isto, qualquer coluna da tabela servia de oráculo — ex.:
+ * `reviews?filter.author_name=Maria Silva` revelava o nome completo por trás do mascarado.
+ * `null` = recurso com `select: '*'` (já devolve tudo; nada a esconder pelo filtro).
+ */
+export function allowedFilterColumns(config: ResourceConfig): Set<string> | null {
+  const fromSelect = selectColumns(config.select);
+  if (!fromSelect) return null;
+  for (const col of [
+    ...config.searchableColumns,
+    ...(config.searchableNumericColumns ?? []),
+    config.primaryKey,
+    config.softDeleteField,
+    config.defaultOrder?.split('.')[0],
+    ...(config.filterableColumns ?? []),
+  ]) {
+    if (col) fromSelect.add(col.trim());
+  }
+  return fromSelect;
+}
+
+function columnNotAllowed(column: string) {
+  return NextResponse.json(
+    { message: `Filtro ou ordenação por "${column}" não é permitido neste recurso.` },
+    { status: 400 }
+  );
+}
+
 function parseTotalFromContentRange(contentRange: string | null) {
   if (!contentRange) return 0;
   const total = contentRange.split('/').at(-1);
@@ -242,6 +307,11 @@ export async function listResource(resource: string, request: Request) {
   const offset = (page - 1) * pageSize;
   const search = (searchParams.get('search') ?? '').trim();
   const requestedOrder = (searchParams.get('orderBy') ?? '').trim();
+  const allowed = allowedFilterColumns(config);
+  const isAllowed = (column: string) => allowed === null || allowed.has(column);
+  if (requestedOrder && isSafeColumnName(requestedOrder) && !isAllowed(requestedOrder)) {
+    return columnNotAllowed(requestedOrder);
+  }
   // Coluna de ordenação vinda do cliente só com nome simples; senão vale a ordem padrão.
   const orderBy = (
     requestedOrder && isSafeColumnName(requestedOrder)
@@ -299,6 +369,7 @@ export async function listResource(resource: string, request: Request) {
       const field = key.slice('filter_cs.'.length).trim();
       const filterValue = value.trim();
       if (field && filterValue && isSafeColumnName(field) && !reserved.has(field)) {
+        if (!isAllowed(field)) return columnNotAllowed(field);
         query.set(field, `cs.${filterValue}`);
       }
       continue;
@@ -307,6 +378,8 @@ export async function listResource(resource: string, request: Request) {
     const field = key.slice('filter.'.length).trim();
     const filterValue = value.trim();
     if (!field || !filterValue || !isSafeColumnName(field) || reserved.has(field)) continue;
+    // Coluna fora da lista do recurso: 400 (não ignora em silêncio — a tela veria dado sem filtro).
+    if (!isAllowed(field)) return columnNotAllowed(field);
     query.set(field, `eq.${parseFilterValue(filterValue)}`);
   }
 
