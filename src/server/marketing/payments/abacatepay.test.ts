@@ -187,8 +187,7 @@ describe('verifyWebhook', () => {
     expect(await abacatePayProvider.verifyWebhook(webhook(paid(), { signature: '' }))).toBeNull();
   });
 
-  it('eventos irrelevantes → null (estorno, checkout hospedado, status não pago)', async () => {
-    expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid(), event: 'transparent.refunded' }))).toBeNull();
+  it('eventos irrelevantes → null (checkout hospedado, status não pago)', async () => {
     expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid(), event: 'checkout.completed' }))).toBeNull();
     expect(await abacatePayProvider.verifyWebhook(webhook(paid({ status: 'UNDER_DISPUTE' })))).toBeNull();
   });
@@ -236,6 +235,64 @@ describe('verifyWebhook', () => {
   });
 });
 
+describe('verifyWebhook — estorno e contestação', () => {
+  it('refunded / disputed / lost viram eventos próprios (sem consultar a API)', async () => {
+    expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid({ status: 'REFUNDED' }), event: 'transparent.refunded' }))).toEqual({
+      externalId: 'pix_char_1',
+      status: 'refunded',
+      amountCents: 5000,
+    });
+    expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid(), event: 'transparent.disputed' }))).toMatchObject({ status: 'disputed' });
+    expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid(), event: 'transparent.lost' }))).toMatchObject({ status: 'disputed' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('estorno sem secret ou com assinatura errada → null', async () => {
+    const ev = { ...paid(), event: 'transparent.refunded' };
+    expect(await abacatePayProvider.verifyWebhook(webhook(ev, { secret: 'x'.repeat(40) }))).toBeNull();
+    expect(await abacatePayProvider.verifyWebhook(webhook(ev, { signature: '' }))).toBeNull();
+  });
+
+  it('o handler não mexe na intent e passa a ocorrência para o app (200)', async () => {
+    process.env.POSTGREST_SERVICE_TOKEN = 'tok';
+    __resetPaymentProviders();
+    const table = vi.fn();
+    const onPaymentIssue = vi.fn(async () => {});
+    const handler = createPaymentWebhookHandler({ table, rpc: vi.fn() } as unknown as ServiceDb, { onPaymentIssue });
+    const res = await handler(webhook({ ...paid(), event: 'transparent.refunded' }), { params: Promise.resolve({ provider: 'abacatepay' }) });
+    expect(res.status).toBe(200);
+    expect(table).not.toHaveBeenCalled();
+    expect(onPaymentIssue).toHaveBeenCalledWith({ provider: 'abacatepay', externalId: 'pix_char_1', kind: 'refunded', amountCents: 5000 });
+
+    const falha = createPaymentWebhookHandler({ table, rpc: vi.fn() } as unknown as ServiceDb, {
+      onPaymentIssue: async () => {
+        throw new Error('db');
+      },
+    });
+    const r2 = await falha(webhook({ ...paid(), event: 'transparent.disputed' }), { params: Promise.resolve({ provider: 'abacatepay' }) });
+    expect(r2.status).toBe(502);
+    delete process.env.POSTGREST_SERVICE_TOKEN;
+  });
+
+  it('valor divergente no webhook também vira ocorrência', async () => {
+    process.env.POSTGREST_SERVICE_TOKEN = 'tok';
+    __resetPaymentProviders();
+    confirmWith({ id: 'pix_char_1', status: 'PAID', amount: 100 });
+    const table = vi.fn(async (path: string) =>
+      path.startsWith('/payment_intents?provider')
+        ? json([{ id: 'int_1', tenant_id: 't1', amount_cents: 5000, provider: 'abacatepay', external_id: 'pix_char_1', status: 'pending' }])
+        : json({}),
+    );
+    const onPaymentIssue = vi.fn(async () => {});
+    const handler = createPaymentWebhookHandler({ table, rpc: vi.fn() } as unknown as ServiceDb, { onPaymentIssue });
+    const res = await handler(webhook(paid({ amount: 100 })), { params: Promise.resolve({ provider: 'abacatepay' }) });
+    expect(res.status).toBe(422);
+    expect(onPaymentIssue).toHaveBeenCalledWith(expect.objectContaining({ kind: 'amount_mismatch', amountCents: 100 }));
+    expect(table.mock.calls.some(([p]) => p === '/wallet_ledger')).toBe(false);
+    delete process.env.POSTGREST_SERVICE_TOKEN;
+  });
+});
+
 describe('valor divergente no fluxo completo', () => {
   it('webhook com valor diferente da intent não credita (settle → amount_mismatch)', async () => {
     confirmWith();
@@ -273,6 +330,34 @@ describe('checkStatus / reconcilePending', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.abacatepay.com/v2/transparents/check?id=pix_char_1');
     expect(n).toBe(1);
     expect(table.mock.calls.some(([p, init]) => p === '/payment_intents?id=eq.int_1' && String((init as RequestInit)?.body).includes('expired'))).toBe(true);
+    expect(table.mock.calls.some(([p]) => p === '/wallet_ledger')).toBe(false);
+    delete process.env.POSTGREST_SERVICE_TOKEN;
+  });
+
+  it('PAID devolve o valor da API para o settle conferir (paidAmount antes de amount)', async () => {
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_char_1', status: 'PAID', amount: 5000, paidAmount: 1 }, error: null }));
+    expect(await abacatePayProvider.checkStatus!('pix_char_1')).toEqual({ externalId: 'pix_char_1', status: 'paid', amountCents: 1 });
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_char_1', status: 'PAID', amount: 5000 }, error: null }));
+    expect(await abacatePayProvider.checkStatus!('pix_char_1')).toMatchObject({ amountCents: 5000 });
+  });
+
+  it('PAID sem valor (ou de outro id) não conclui por aqui — fica para o webhook', async () => {
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_char_1', status: 'PAID' }, error: null }));
+    expect(await abacatePayProvider.checkStatus!('pix_char_1')).toBeNull();
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_outro', status: 'PAID', amount: 5000 }, error: null }));
+    expect(await abacatePayProvider.checkStatus!('pix_char_1')).toBeNull();
+  });
+
+  it('reconcilePending com PAID de valor errado não credita', async () => {
+    process.env.POSTGREST_SERVICE_TOKEN = 'tok';
+    __resetPaymentProviders();
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_char_1', status: 'PAID', amount: 1 }, error: null }));
+    const table = vi.fn(async (path: string) =>
+      path.startsWith('/payment_intents?provider')
+        ? json([{ id: 'int_1', tenant_id: 't1', amount_cents: 5000, provider: 'abacatepay', external_id: 'pix_char_1', status: 'pending' }])
+        : json({}),
+    );
+    await reconcilePending([{ id: 'int_1', provider: 'abacatepay', external_id: 'pix_char_1' }], { table, rpc: vi.fn() } as unknown as ServiceDb);
     expect(table.mock.calls.some(([p]) => p === '/wallet_ledger')).toBe(false);
     delete process.env.POSTGREST_SERVICE_TOKEN;
   });

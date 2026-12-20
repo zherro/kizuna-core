@@ -51,6 +51,10 @@ export async function settlePayment(
       body: JSON.stringify({ status, updated_at: new Date().toISOString() }),
     });
 
+  // Estorno/contestação chegam depois do pago: a intent fica como está (o crédito não some sozinho);
+  // quem avisa a operação é o handler (`onPaymentIssue`).
+  if (event.status === 'refunded' || event.status === 'disputed') return { ok: true, credited: false };
+
   if (event.status !== 'paid') {
     if (row.status === 'pending') await setStatus(event.status);
     return { ok: true, credited: false };

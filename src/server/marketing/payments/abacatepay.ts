@@ -103,6 +103,13 @@ function mapStatus(status: string | undefined): WebhookEvent['status'] | null {
   }
 }
 
+/** Eventos do PIX transparente que trazem o dinheiro de volta (ou ameaçam trazer). */
+const CHARGEBACK_EVENTS: Record<string, 'refunded' | 'disputed'> = {
+  'transparent.refunded': 'refunded',
+  'transparent.disputed': 'disputed',
+  'transparent.lost': 'disputed',
+};
+
 type PixStatus = { id?: string; status?: string; amount?: number | null; paidAmount?: number | null };
 
 /** GET /transparents/check — status do PIX na AbacatePay (lança se a API falhar). */
@@ -230,11 +237,25 @@ export const abacatePayProvider: PaymentProvider = {
     // Evento do Modo Teste não pode liquidar nada numa chave de produção.
     if (isProdKey(cfg) && payload.devMode === true) return null;
 
-    // Só o pagamento do PIX transparente interessa. Estorno/disputa (transparent.refunded,
-    // .disputed, .lost) NÃO debitam o saldo aqui — ficam para o admin (ver relatório/README).
-    // Não há evento de expiração: isso vem de `checkStatus`.
-    if (payload.event !== 'transparent.completed') return null;
     const t = payload.data?.transparent;
+
+    // Estorno (inclusive MED) e contestação: o dinheiro voltou ou pode voltar. Não mexem em saldo
+    // nem em status aqui; viram `refunded`/`disputed` para avisar quem responde pelo repasse.
+    // Não pergunta à API: o evento não credita nada, e o secret + HMAC já provam a origem. Quem
+    // recebe só registra se a cobrança for nossa (id conhecido) e uma vez por tipo.
+    const chargeback = CHARGEBACK_EVENTS[payload.event ?? ''];
+    if (chargeback) {
+      if (!t?.id || typeof t.id !== 'string') return null;
+      const value = typeof t.paidAmount === 'number' ? t.paidAmount : t.amount;
+      return {
+        externalId: t.id,
+        status: chargeback,
+        ...(typeof value === 'number' && Number.isInteger(value) ? { amountCents: value } : {}),
+      };
+    }
+
+    // Pagamento do PIX transparente. Não há evento de expiração: isso vem de `checkStatus`.
+    if (payload.event !== 'transparent.completed') return null;
     if (!t?.id || t.status !== 'PAID') return null;
     const bodyAmount = typeof t.paidAmount === 'number' ? t.paidAmount : t.amount;
     if (typeof bodyAmount !== 'number' || !Number.isInteger(bodyAmount)) return null;
@@ -256,8 +277,15 @@ export const abacatePayProvider: PaymentProvider = {
   async checkStatus(externalId: string): Promise<WebhookEvent | null> {
     const cfg = requireConfig();
     const data = await fetchPixStatus(cfg, externalId);
+    if (data.id && data.id !== externalId) return null;
     const status = mapStatus(data.status);
-    // Sem valor na resposta: o settle credita o valor da própria intent (a cobrança foi criada com ele).
-    return status ? { externalId, status } : null;
+    if (!status) return null;
+    if (status !== 'paid') return { externalId, status };
+    // Pago: o valor vai junto para quem liquida conferir (`settlePayment`, `fn_contratacao_marcar_paga`,
+    // `fn_aluguel_sinal_pago`). Sem valor na resposta não dá para conferir: não conclui por aqui —
+    // o webhook (que traz o valor) conclui.
+    const amount = typeof data.paidAmount === 'number' ? data.paidAmount : data.amount;
+    if (typeof amount !== 'number' || !Number.isInteger(amount)) return null;
+    return { externalId, status, amountCents: amount };
   },
 };
