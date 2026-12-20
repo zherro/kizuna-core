@@ -41,10 +41,97 @@ export type KizunaProxyOptions = {
     request: NextRequest,
     session: ProxySession
   ) => NextResponse | null | undefined | Promise<NextResponse | null | undefined>;
+  /**
+   * Rotas de `/api` que recebem POST de fora do site (webhook de pagamento, Twilio, cron) e por
+   * isso ficam fora da conferência de origem (CSRF) — cada uma se protege com assinatura/segredo
+   * próprio. Entrada terminada em `/` vale como prefixo; sem `/` no fim vale o caminho exato e o
+   * que vier depois de `/`. Padrão: {@link DEFAULT_CSRF_EXEMPT_PATHS}.
+   */
+  csrfExemptPaths?: string[];
 };
+
+/**
+ * Rotas do core que recebem POST de servidores de fora: webhooks de pagamento
+ * (`createPaymentWebhookHandler`) e o agendador (`CRON_SECRET` em Bearer).
+ */
+export const DEFAULT_CSRF_EXEMPT_PATHS: readonly string[] = [
+  '/api/contratacao/webhook/',
+  '/api/marketing/webhook/',
+  '/api/cron/',
+];
+
+/** Métodos que não mudam estado — nunca passam pela conferência de origem. */
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export const CSRF_REJECT_MESSAGE = 'Origem não permitida.';
+
+function isCsrfExempt(pathname: string, exempt: readonly string[]): boolean {
+  return exempt.some((entry) =>
+    entry.endsWith('/')
+      ? pathname.startsWith(entry)
+      : pathname === entry || pathname.startsWith(`${entry}/`)
+  );
+}
+
+/** `host[:porta]` em minúsculas, sem a porta padrão (80/443) — para comparar com o do `Origin`. */
+function normalizeHost(host: string | null | undefined): string | null {
+  const h = host?.split(',')[0]?.trim().toLowerCase();
+  if (!h) return null;
+  return h.replace(/:(80|443)$/, '');
+}
+
+function hostOfUrl(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    return normalizeHost(new URL(value).host);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Hosts que contam como "o próprio site": o `Host` da requisição, o `x-forwarded-host` (o mesmo
+ * que `app-url.ts` e o redirect do proxy já usam — navegador não consegue mandar esse header numa
+ * requisição de outra origem sem preflight de CORS, que o app não libera), o host da URL e o do
+ * `APP_URL`/`NEXT_PUBLIC_APP_URL`.
+ */
+function ownHosts(request: NextRequest): Set<string> {
+  const hosts = [
+    normalizeHost(request.headers.get('host')),
+    normalizeHost(request.headers.get('x-forwarded-host')),
+    normalizeHost(request.nextUrl.host),
+    hostOfUrl(process.env.APP_URL),
+    hostOfUrl(process.env.NEXT_PUBLIC_APP_URL),
+  ];
+  return new Set(hosts.filter((h): h is string => Boolean(h)));
+}
+
+/**
+ * CSRF: escrita em `/api/*` vinda de outra origem é recusada. Regra:
+ * - `Origin` presente → o host dele tem que ser um dos {@link ownHosts} (`Origin: null` recusa);
+ * - sem `Origin`, `Sec-Fetch-Site` `cross-site`/`same-site` → recusa (subdomínio também é outra
+ *   origem: o cookie `SameSite=Lax` não barra subdomínio);
+ * - sem nenhum dos dois (servidor, curl, app nativo) → passa: CSRF precisa de navegador, e
+ *   navegador sempre manda um dos dois num POST de outra origem.
+ */
+function csrfBlocked(request: NextRequest, pathname: string, exempt: readonly string[]): boolean {
+  if (SAFE_METHODS.has(request.method.toUpperCase())) return false;
+  if (!pathname.startsWith('/api/')) return false;
+  if (isCsrfExempt(pathname, exempt)) return false;
+  const origin = request.headers.get('origin');
+  if (origin !== null) {
+    const originHost = origin.trim().toLowerCase() === 'null' ? null : hostOfUrl(origin);
+    return originHost === null || !ownHosts(request).has(originHost);
+  }
+  const site = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  return site === 'cross-site' || site === 'same-site';
+}
 
 /** Sessão decodificada que o proxy entrega ao `guard` (payload do JWT, já atualizado). */
 export type ProxySession = SessionPayload & { iat: number; exp?: number; pv?: number };
+
+/** Só HS256 (o que o core assina): nenhum outro algoritmo é aceito ao conferir a sessão. */
+const JWT_ALGORITHMS: jwt.Algorithm[] = ['HS256'];
 
 function getSecret(): string {
   return process.env.PGRST_JWT_SECRET ?? process.env.JWT_SECRET ?? '';
@@ -103,7 +190,9 @@ function withCookie(headers: Headers, name: string, value: string): Headers {
 function decodeSession(token: string | undefined): ProxySession | null {
   if (!token) return null;
   try {
-    const payload = jwt.verify(token, getSecret()) as Partial<ProxySession>;
+    const payload = jwt.verify(token, getSecret(), {
+      algorithms: JWT_ALGORITHMS,
+    }) as Partial<ProxySession>;
     return payload.user_id ? ({ ...payload, iat: payload.iat ?? 0 } as ProxySession) : null;
   } catch {
     return null;
@@ -162,6 +251,7 @@ function decodeExpiredImpersonation(token: string | undefined): ProxySession | n
   if (!token) return null;
   try {
     const payload = jwt.verify(token, getSecret(), {
+      algorithms: JWT_ALGORITHMS,
       ignoreExpiration: true,
     }) as Partial<ProxySession>;
     const expired = typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now();
@@ -250,6 +340,7 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
   const loginPath = options.loginPath ?? '/login';
   const panelPath = options.panelPath ?? '/painel';
   const sessionCookie = options.sessionCookie ?? 'session';
+  const csrfExemptPaths = options.csrfExemptPaths ?? DEFAULT_CSRF_EXEMPT_PATHS;
 
   return async function proxy(
     request: NextRequest,
@@ -270,6 +361,14 @@ export function createKizunaProxy(options: KizunaProxyOptions = {}) {
           },
         });
       }
+    }
+
+    // CSRF: escrita em /api vinda de outra origem morre aqui, antes de olhar a sessão.
+    if (csrfBlocked(request, pathname, csrfExemptPaths)) {
+      return NextResponse.json(
+        { message: CSRF_REJECT_MESSAGE },
+        { status: 403, headers: { 'cache-control': 'no-store' } }
+      );
     }
 
     const token = request.cookies.get(sessionCookie)?.value;

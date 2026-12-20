@@ -61,7 +61,8 @@ export function sessionCookieOptions(token: string) {
 
 export function verifySession(token: string): SessionPayload | null {
   try {
-    return jwt.verify(token, getJwtSecret()) as SessionPayload;
+    // Algoritmo fixo: só HS256 (o que a gente assina) — nada de `none`/troca de algoritmo.
+    return jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as SessionPayload;
   } catch {
     return null;
   }

@@ -26,7 +26,7 @@ import {
 } from './auth';
 import { verifyCaptcha } from './captcha';
 import { MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from './password-set';
-import { revokeSessionToken } from './account/session-revocation';
+import { persistSessionRevocation, revokeSessionToken } from './account/session-revocation';
 import { purposeAuthHeader } from './session-issue';
 import { checkLockout, recordLoginFailure, clearLoginFailures } from './login-lockout';
 import { safeReportAccountRecreation } from './account/report-recreation';
@@ -101,8 +101,7 @@ function captchaRejection(reason: string, message?: string): Response {
   const unavailable = reason === 'unavailable';
   return NextResponse.json(
     {
-      message:
-        message ?? 'Verificacao de seguranca falhou. Recarregue a pagina e tente novamente.',
+      message: message ?? 'Verificacao de seguranca falhou. Recarregue a pagina e tente novamente.',
       error: apiError({
         code: unavailable ? '503' : '400',
         message: 'captcha_failed',
@@ -421,8 +420,7 @@ export function createRegisterHandler(
 
       if (!signupRes.ok) {
         // O Postgres põe o e-mail no erro (`Key (email)=(…)`): mascarado antes de log/resposta.
-        const signupErrorMessage =
-          maskPgErrorText(signupJson?.message as string | undefined) ?? '';
+        const signupErrorMessage = maskPgErrorText(signupJson?.message as string | undefined) ?? '';
         const signupErrorDetails = maskPgErrorText(
           (signupJson?.details as string | undefined) ||
             (signupJson?.hint as string | undefined) ||
@@ -604,7 +602,10 @@ export function createLogoutHandler() {
     const current = token ? verifySession(token) : null;
     if (current?.user_id && typeof current.iat === 'number') {
       const exp = (current as { exp?: unknown }).exp;
-      revokeSessionToken(current.user_id, current.iat, typeof exp === 'number' ? exp : undefined);
+      const expSec = typeof exp === 'number' ? exp : undefined;
+      revokeSessionToken(current.user_id, current.iat, expSec);
+      // R8-3: no banco também — a lista em memória some no próximo deploy.
+      await persistSessionRevocation(current.user_id, current.iat, expSec);
     }
 
     const restored = await restaurarRoot(request, 'logout');

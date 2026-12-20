@@ -121,7 +121,9 @@ function popupResultPage(
   setTimeout(function () {
     if (bc) { try { bc.close(); } catch (e) {} }
     document.getElementById('k-msg').textContent = ${inlineJson(
-      message.ok ? 'Pronto, você entrou. Pode fechar esta janela.' : 'Não foi possível entrar. Pode fechar esta janela.'
+      message.ok
+        ? 'Pronto, você entrou. Pode fechar esta janela.'
+        : 'Não foi possível entrar. Pode fechar esta janela.'
     )};
     document.getElementById('k-close').onclick = function () { window.close(); };
     var go = document.getElementById('k-go');
@@ -322,7 +324,9 @@ export function createOAuthCallbackHandler(
     const rawFlow = readCookie(request, FLOW_COOKIE);
     let flow: FlowState | null = null;
     try {
-      flow = rawFlow ? (jwt.verify(rawFlow, jwtSecret()) as FlowState) : null;
+      flow = rawFlow
+        ? (jwt.verify(rawFlow, jwtSecret(), { algorithms: ['HS256'] }) as FlowState)
+        : null;
     } catch {
       flow = null;
     }
@@ -430,7 +434,9 @@ export function createOAuthOneTapHandlers(
     const raw = readCookie(request, ONETAP_COOKIE);
     let state: { p: string; n: string } | null = null;
     try {
-      state = raw ? (jwt.verify(raw, jwtSecret()) as { p: string; n: string }) : null;
+      state = raw
+        ? (jwt.verify(raw, jwtSecret(), { algorithms: ['HS256'] }) as { p: string; n: string })
+        : null;
     } catch {
       state = null;
     }

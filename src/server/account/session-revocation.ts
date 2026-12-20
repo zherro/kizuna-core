@@ -14,15 +14,18 @@ import { serviceRpc, serviceTable } from '../service-db';
  * não serve dado nenhum (avaliação de segurança, #20).
  *
  * Logout: `revokeSessionToken` põe a sessão (usuário + `iat`) numa lista em memória do processo
- * até o `exp` do token — o proxy passa a tratá-la como revogada na hora, sem ir ao banco. A lista
- * some num restart/deploy (o app roda num container só); revogação durável por sessão pede uma
- * tabela/claim `sid` no banco (fica para a frente de SQL).
+ * até o `exp` do token — o proxy passa a tratá-la como revogada na hora, sem ir ao banco. Para
+ * sobreviver a restart/deploy, `persistSessionRevocation` grava a mesma sessão no banco
+ * (`auth.sessao_encerrada`, migration 0076 do app) e `fn_auth__session_status` devolve os `iat`
+ * encerrados (`encerradas`), que o checker confere junto com o resto.
  */
 export type UserStatus = {
   isActive: boolean;
   sessionsRevokedAt: string | null;
   /** Última mudança de permissões que vale para este usuário (dele ou global). */
   permsChangedAt?: string | null;
+  /** `iat` (segundos) das sessões encerradas no logout e ainda dentro da validade. */
+  revokedIats?: number[];
 } | null;
 
 /** `ok`: segue · `revoked`: derruba a sessão · `refresh`: relê as permissões e reemite o cookie. */
@@ -112,6 +115,44 @@ export function revokeSessionToken(
   list.set(sessionKey(userId, issuedAtSec), until);
 }
 
+/**
+ * Grava no banco a sessão encerrada no logout (vale depois de restart/deploy e em outras
+ * instâncias). Melhor esforço: falhou, fica a lista em memória e o log.
+ */
+export async function persistSessionRevocation(
+  userId: string,
+  issuedAtSec: number,
+  expSec?: number,
+  nowMs: number = Date.now()
+): Promise<void> {
+  if (!userId || !Number.isFinite(issuedAtSec)) return;
+  const untilMs =
+    typeof expSec === 'number' && Number.isFinite(expSec)
+      ? expSec * 1000
+      : nowMs + FALLBACK_SESSION_LIFETIME_MS;
+  if (untilMs <= nowMs) return;
+  try {
+    const res = await serviceRpc(
+      'fn_auth__sessao_encerrar',
+      {
+        p_user: userId,
+        p_iat: Math.floor(issuedAtSec),
+        p_ate: new Date(untilMs).toISOString(),
+      },
+      'auth'
+    );
+    if (!res.ok && res.status !== 404) {
+      console.warn('[session-revocation] não gravou o logout no banco:', res.status);
+    }
+  } catch (err) {
+    console.warn(
+      '[session-revocation] não gravou o logout no banco:',
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+  forgetSessionStatus(userId);
+}
+
 /** `true` quando esta sessão (usuário + `iat`) foi encerrada no logout e o token ainda não venceu. */
 export function isSessionTokenRevoked(
   userId: string,
@@ -193,6 +234,7 @@ export function createSessionRevocationChecker({
     const status = await statusOf(userId, opts.touch ?? true);
     if (status === undefined) return 'ok';
     if (status === null || !status.isActive) return 'revoked';
+    if (status.revokedIats?.includes(Math.floor(issuedAtSec))) return 'revoked';
     if (status.sessionsRevokedAt && issuedAtSec * 1000 < Date.parse(status.sessionsRevokedAt)) {
       return 'revoked';
     }
@@ -219,6 +261,7 @@ type SessionStatusJson = {
   is_active?: boolean | null;
   sessions_revoked_at?: string | null;
   perms_changed_at?: string | null;
+  encerradas?: unknown;
 } | null;
 
 let rpcMissing = false;
@@ -242,6 +285,9 @@ export async function fetchUserStatusViaService(
         isActive: row.is_active === true,
         sessionsRevokedAt: row.sessions_revoked_at ?? null,
         permsChangedAt: row.perms_changed_at ?? null,
+        revokedIats: Array.isArray(row.encerradas)
+          ? row.encerradas.map(Number).filter((n) => Number.isFinite(n))
+          : [],
       };
     }
     if (res.status !== 404) throw new Error(`session_status ${res.status}`);

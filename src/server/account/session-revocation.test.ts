@@ -4,6 +4,7 @@ import {
   fetchUserStatusViaService,
   forgetSessionStatus,
   isSessionTokenRevoked,
+  persistSessionRevocation,
   revokeSessionToken,
   type UserStatus,
 } from './session-revocation';
@@ -176,5 +177,51 @@ describe('logout: revogar a sessão atual', () => {
     expect(isSessionTokenRevoked('u-exp', 100, T0 + 61_000)).toBe(false);
     revokeSessionToken('u-velho', 100, T0 / 1000 - 1, T0); // já vencido: nem entra
     expect(isSessionTokenRevoked('u-velho', 100, T0)).toBe(false);
+  });
+
+  it('sessão encerrada no logout e gravada no banco (R8-3) → revogada; outra sessão segue', async () => {
+    const { checker } = checkerWith({
+      isActive: true,
+      sessionsRevokedAt: null,
+      revokedIats: [Math.floor(issuedHourAgo)],
+    });
+    expect(await checker.stateOf('u-r8', issuedHourAgo)).toBe('revoked');
+    expect(await checker.stateOf('u-r8', issuedHourAgo + 60)).toBe('ok');
+  });
+
+  it('fetchUserStatusViaService lê as sessões encerradas do banco', async () => {
+    serviceRpc.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          is_active: true,
+          sessions_revoked_at: null,
+          encerradas: [123, '456', 'x'],
+        }),
+        { status: 200 }
+      )
+    );
+    const st = await fetchUserStatusViaService('u-r8b');
+    expect(st?.revokedIats).toEqual([123, 456]);
+  });
+
+  it('persistSessionRevocation grava usuário, iat e validade no banco', async () => {
+    serviceRpc.mockReset();
+    serviceRpc.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await persistSessionRevocation('u-r8c', 1000.7, T0 / 1000 + 60, T0);
+    expect(serviceRpc).toHaveBeenCalledWith(
+      'fn_auth__sessao_encerrar',
+      { p_user: 'u-r8c', p_iat: 1000, p_ate: new Date(T0 + 60_000).toISOString() },
+      'auth'
+    );
+  });
+
+  it('persistSessionRevocation não grava token já vencido nem quebra se o banco falhar', async () => {
+    serviceRpc.mockReset();
+    await persistSessionRevocation('u-r8d', 1000, T0 / 1000 - 1, T0);
+    expect(serviceRpc).not.toHaveBeenCalled();
+    serviceRpc.mockRejectedValueOnce(new Error('fora do ar'));
+    await expect(
+      persistSessionRevocation('u-r8d', 1000, T0 / 1000 + 60, T0)
+    ).resolves.toBeUndefined();
   });
 });
