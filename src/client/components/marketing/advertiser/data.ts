@@ -29,8 +29,10 @@ export function friendly(message?: string, details?: string, status?: number): s
 }
 
 async function parse<T>(res: Response): Promise<T> {
-  const body = (await res.json().catch(() => null)) as (T & { message?: string; details?: string }) | null;
-  if (!res.ok) throw new ApiError(friendly(body?.message, body?.details, res.status));
+  const body = (await res.json().catch(() => null)) as (T & { message?: string; details?: string; constraint?: string }) | null;
+  // A API não devolve mais o texto cru do banco: a constraint violada vem em `constraint`.
+  const why = [body?.details, body?.constraint].filter(Boolean).join(' ');
+  if (!res.ok) throw new ApiError(friendly(body?.message, why, res.status));
   return body as T;
 }
 

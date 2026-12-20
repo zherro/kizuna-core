@@ -27,6 +27,8 @@ export type ResourceConfig = {
   requiredFields?: string[];
   /** Boolean column name. When set, delete becomes PATCH {field: true} instead of a real DELETE, and list/getById exclude rows where it's true. */
   softDeleteField?: string;
+  /** Colunas extras aceitas em `filter.<col>`/`filter_cs.<col>`/`orderBy` (ver `@kizuna/core/types/resource`). */
+  filterableColumns?: string[];
   /**
    * Colunas booleanas que aceitam PATCH parcial: corpo SÓ com essas chaves vai direto ao PostgREST,
    * sem `mapInput` nem `requiredFields` (que preencheriam o resto do registro com padrões). Ex.:

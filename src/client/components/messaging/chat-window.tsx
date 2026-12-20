@@ -1,7 +1,7 @@
 'use client';
 import type { ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import type { ChatConversationSummary } from '../../../types';
+import type { ChatConversationSummary, ChatMessage } from '../../../types';
 import { useConversationMessages } from './use-conversation-messages';
 import { MessageList } from './message-list';
 import { MessageListSkeleton } from './message-list-skeleton';
@@ -13,11 +13,19 @@ export function ChatWindow({
   me,
   onBack,
   renderContextBanner,
+  renderHeaderActions,
+  renderComposer,
+  onReportMessage,
 }: {
   conversation: ChatConversationSummary;
   me: string;
   onBack?: () => void;
   renderContextBanner?: (conversation: ChatConversationSummary) => ReactNode;
+  /** Ações à direita do nome (ex.: bloquear, denunciar). */
+  renderHeaderActions?: (conversation: ChatConversationSummary) => ReactNode;
+  /** Envolve a caixa de envio: o app pode trocá-la por um aviso. */
+  renderComposer?: (conversation: ChatConversationSummary, input: ReactNode) => ReactNode;
+  onReportMessage?: (message: ChatMessage) => void;
 }) {
   const { messages, status, hasMore, sending, loadOlder, send, retry } = useConversationMessages(
     conversation.uid
@@ -38,9 +46,10 @@ export function ChatWindow({
           </button>
         )}
         <AvatarIniciais nome={conversation.other?.displayName} className="size-9 text-sm" />
-        <p className="line-clamp-1 min-w-0 text-[0.9375rem] font-medium">
+        <p className="line-clamp-1 min-w-0 flex-1 text-[0.9375rem] font-medium">
           {conversation.other?.displayName ?? 'Conversa'}
         </p>
+        {renderHeaderActions?.(conversation)}
       </div>
 
       {renderContextBanner ? renderContextBanner(conversation) : null}
@@ -58,10 +67,15 @@ export function ChatWindow({
           hasMore={hasMore}
           onLoadOlder={loadOlder}
           onRetry={retry}
+          onReport={onReportMessage}
         />
       )}
 
-      <MessageInput disabled={sending} onSend={send} />
+      {renderComposer ? (
+        renderComposer(conversation, <MessageInput disabled={sending} onSend={send} />)
+      ) : (
+        <MessageInput disabled={sending} onSend={send} />
+      )}
     </div>
   );
 }

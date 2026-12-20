@@ -20,7 +20,15 @@ import type { OtpConfig, OtpPurpose } from './otp/types';
 import { issueSessionFromLoginResult, purposeAuthHeader } from './session-issue';
 
 type PgrstRpc = (name: string, payload: any, opts?: any) => Promise<Response>;
-type OtpHandlerOptions = { config?: OtpConfig };
+type OtpHandlerOptions = {
+  config?: OtpConfig;
+  /**
+   * Não confere o captcha aqui. Só para rotas do servidor que JÁ conferiram o token antes de
+   * chamar este handler (o token do Turnstile vale uma vez só; conferir de novo falharia). Nunca
+   * vem do corpo do pedido.
+   */
+  skipCaptcha?: boolean;
+};
 
 export type OtpRequestBody = { phone?: string; purpose?: OtpPurpose; captchaToken?: string | null };
 export type OtpVerifyBody = { phone?: string; code?: string; purpose?: OtpPurpose };
@@ -110,7 +118,9 @@ export function createOtpRequestHandler(pgrstRpc: PgrstRpc, options: OtpHandlerO
       }
     }
 
-    const captcha = await verifyCaptcha(body.captchaToken, ip || null);
+    const captcha = options.skipCaptcha
+      ? ({ ok: true } as const)
+      : await verifyCaptcha(body.captchaToken, ip || null);
     if (!captcha.ok) {
       return NextResponse.json(
         {

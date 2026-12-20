@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { limparAoSair } from '../../lib/ao-sair';
 
 const ERROR_MESSAGES: Record<string, string> = {
   email_mismatch: 'O e-mail não confere com o da sua conta.',
@@ -48,6 +49,7 @@ export function DeleteAccountSection({
     const data = await res.json().catch(() => ({}));
     setBusy(false);
     if (res.ok) {
+      await limparAoSair();
       onDeleted();
       return;
     }

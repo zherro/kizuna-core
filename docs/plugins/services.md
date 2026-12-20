@@ -83,7 +83,15 @@ ainda não tem nenhum, copiando cidade, UF, IBGE, CEP e coordenadas do `user_dat
 
 Só `no_estabelecimento` exige **ao menos 1** endereço; `no_cliente` e `remoto` não pedem endereço.
 O perfil `addresses` do passo `location` está em [Wizard](../interface/wizard.md). O recurso
-`service_addresses` é exposto em `/api/resources/service_addresses` (filtro `?filter.service_id=`).
+`service_addresses` é exposto em `/api/resources/service_addresses` (filtro `?filter.service_id=`) **só para o dono e a moderação**.
+
+### Privacidade do endereço (migration 0020, E-38)
+
+- A tabela **não é pública**: `anon` sem SELECT; `auth_user` só lê o dos próprios anúncios (ou com `services.moderate`).
+- Leitura pública = view `service_addresses_public` (recurso `service_addresses_public`). A regra está no banco: CEP, rua, número, complemento, nome do local e lat/lng só saem quando `services.service_location = 'no_estabelecimento'` **e** `service_addresses.show_exact = true` (padrão `false`). Nos demais tipos (casa do cliente, remoto, sem tipo) a view devolve só bairro, cidade, UF e IBGE.
+- `search 0015`: `fn_map_pins` só devolve pino de endereço exato; `fn_map_place` omite rua/número/ponto/nome do local quando não é exato.
+- Anúncios que já eram `no_estabelecimento` ficaram com `show_exact = true` (status quo, backfill único). Para fechar todos: `UPDATE public.service_addresses SET show_exact = false;`.
+- Detalhe: `buildServiceLocation` só monta rua/número/coordenadas com `showExact`; `ServiceLocationSection` mostra "Onde atende" (sem mapa nem "Como chegar") quando `exact === false`. O wizard tem a caixa "Mostrar o endereço exato no anúncio" no passo de endereço.
 
 ### Na página de detalhe
 

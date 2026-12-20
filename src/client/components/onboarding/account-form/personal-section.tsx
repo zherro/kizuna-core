@@ -82,7 +82,10 @@ export function PersonalSection({
             <Input
               id="documentNumber"
               name="documentNumber"
-              inputMode="numeric"
+              inputMode={type === 'cpf' ? 'numeric' : 'text'}
+              autoCapitalize={type === 'cpf' ? undefined : 'characters'}
+              autoCorrect="off"
+              spellCheck={false}
               placeholder={type === 'cpf' ? '000.000.000-00' : '00.000.000/0000-00'}
               value={formik.values.documentNumber}
               onBlur={formik.handleBlur}

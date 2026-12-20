@@ -73,7 +73,7 @@ export function RegisterForm({
       name: Yup.string().trim().required('Informe seu nome.'),
       email: Yup.string().email('Informe um email valido.').required('Informe o email.'),
       password: Yup.string()
-        .min(6, 'A senha deve ter pelo menos 6 caracteres.')
+        .min(8, 'A senha precisa ter pelo menos 8 caracteres.')
         .required('Informe a senha.'),
       confirmPassword: Yup.string()
         .oneOf([Yup.ref('password')], 'As senhas nao conferem.')
@@ -178,11 +178,11 @@ export function RegisterForm({
                   id="password"
                   name="password"
                   required
-                  minLength={6}
+                  minLength={8}
                   value={formik.values.password}
                   onChange={formik.handleChange}
                   onBlur={formik.handleBlur}
-                  placeholder="Minimo 6 caracteres"
+                  placeholder="Mínimo 8 caracteres"
                 />
                 {formik.touched.password && formik.errors.password ? (
                   <p className="text-xs text-red-600 dark:text-red-300">{formik.errors.password}</p>
@@ -195,7 +195,7 @@ export function RegisterForm({
                   id="confirm-password"
                   name="confirmPassword"
                   required
-                  minLength={6}
+                  minLength={8}
                   value={formik.values.confirmPassword}
                   onChange={formik.handleChange}
                   onBlur={formik.handleBlur}

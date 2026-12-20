@@ -12,5 +12,5 @@ export {
 } from './payments/handlers';
 export { registerPaymentProvider, getPaymentProvider, defaultProviderId, manualProvider } from './payments/registry';
 export { settlePayment, type SettleResult } from './payments/settle';
-export type { PaymentProvider, PaymentIntent, CheckoutResult, WebhookEvent } from './payments/types';
+export type { PaymentProvider, PaymentIntent, CheckoutResult, WebhookEvent, PaymentIssue } from './payments/types';
 export { parsePurpose, planPurpose, fulfillPurpose, purposeCost, type Purpose } from './payments/purpose';

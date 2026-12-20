@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ABACATEPAY_SIGNATURE_KEY, abacatePayProvider } from './abacatepay';
-import { reconcilePending } from './handlers';
+import { createPaymentWebhookHandler, reconcilePending } from './handlers';
 import { __resetPaymentProviders, defaultProviderId, getPaymentProvider } from './registry';
 import type { ServiceDb } from '../../service-db';
 import type { PaymentIntent } from './types';
@@ -158,7 +158,13 @@ describe('createCheckout — identificação por projeto', () => {
   });
 });
 
+/** Resposta do GET /transparents/check (a confirmação que o webhook faz antes de dar como pago). */
+const confirmWith = (data: Record<string, unknown> = { id: 'pix_char_1', status: 'PAID' }) =>
+  fetchMock.mockResolvedValue(json({ data, error: null, success: true }));
+
 describe('verifyWebhook', () => {
+  beforeEach(() => confirmWith());
+
   it('pago válido (secret no header + HMAC do corpo cru) → evento paid com valor', async () => {
     expect(await abacatePayProvider.verifyWebhook(webhook(paid()))).toEqual({ externalId: 'pix_char_1', status: 'paid', amountCents: 5000 });
   });
@@ -181,10 +187,45 @@ describe('verifyWebhook', () => {
     expect(await abacatePayProvider.verifyWebhook(webhook(paid(), { signature: '' }))).toBeNull();
   });
 
-  it('eventos irrelevantes → null (estorno, checkout hospedado, status não pago)', async () => {
-    expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid(), event: 'transparent.refunded' }))).toBeNull();
+  it('eventos irrelevantes → null (checkout hospedado, status não pago)', async () => {
     expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid(), event: 'checkout.completed' }))).toBeNull();
     expect(await abacatePayProvider.verifyWebhook(webhook(paid({ status: 'UNDER_DISPUTE' })))).toBeNull();
+  });
+
+  it('confirma na API com a chave do servidor antes de dar como pago', async () => {
+    await abacatePayProvider.verifyWebhook(webhook(paid(), { query: true }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.abacatepay.com/v2/transparents/check?id=pix_char_1');
+    expect(init.headers.Authorization).toBe('Bearer abc_dev_chave_de_teste');
+  });
+
+  it('secret vazado: corpo forjado "PAID" mas a API diz PENDING → null (não marca pago)', async () => {
+    confirmWith({ id: 'pix_char_1', status: 'PENDING' });
+    expect(await abacatePayProvider.verifyWebhook(webhook(paid(), { query: true }))).toBeNull();
+  });
+
+  it('API devolve outro id → null', async () => {
+    confirmWith({ id: 'pix_outro', status: 'PAID' });
+    expect(await abacatePayProvider.verifyWebhook(webhook(paid()))).toBeNull();
+  });
+
+  it('valor da API prevalece sobre o do corpo quando vier', async () => {
+    confirmWith({ id: 'pix_char_1', status: 'PAID', amount: 5000, paidAmount: 4000 });
+    expect(await abacatePayProvider.verifyWebhook(webhook(paid({ paidAmount: 5000 })))).toMatchObject({ amountCents: 4000 });
+  });
+
+  it('API fora do ar → lança (o handler responde 502 e o provedor reentrega)', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: null, error: 'boom' }, 503));
+    await expect(abacatePayProvider.verifyWebhook(webhook(paid()))).rejects.toThrow(/503/);
+    fetchMock.mockRejectedValueOnce(new Error('network'));
+    await expect(abacatePayProvider.verifyWebhook(webhook(paid()))).rejects.toThrow(/network/);
+  });
+
+  it('secret ou assinatura inválidos não chegam a consultar a API', async () => {
+    await abacatePayProvider.verifyWebhook(webhook(paid(), { secret: 'x'.repeat(40) }));
+    await abacatePayProvider.verifyWebhook(webhook(paid(), { signature: '' }));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('evento do Modo Teste com chave de produção → null', async () => {
@@ -194,8 +235,67 @@ describe('verifyWebhook', () => {
   });
 });
 
+describe('verifyWebhook — estorno e contestação', () => {
+  it('refunded / disputed / lost viram eventos próprios (sem consultar a API)', async () => {
+    expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid({ status: 'REFUNDED' }), event: 'transparent.refunded' }))).toEqual({
+      externalId: 'pix_char_1',
+      status: 'refunded',
+      amountCents: 5000,
+    });
+    expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid(), event: 'transparent.disputed' }))).toMatchObject({ status: 'disputed' });
+    expect(await abacatePayProvider.verifyWebhook(webhook({ ...paid(), event: 'transparent.lost' }))).toMatchObject({ status: 'disputed' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('estorno sem secret ou com assinatura errada → null', async () => {
+    const ev = { ...paid(), event: 'transparent.refunded' };
+    expect(await abacatePayProvider.verifyWebhook(webhook(ev, { secret: 'x'.repeat(40) }))).toBeNull();
+    expect(await abacatePayProvider.verifyWebhook(webhook(ev, { signature: '' }))).toBeNull();
+  });
+
+  it('o handler não mexe na intent e passa a ocorrência para o app (200)', async () => {
+    process.env.POSTGREST_SERVICE_TOKEN = 'tok';
+    __resetPaymentProviders();
+    const table = vi.fn();
+    const onPaymentIssue = vi.fn(async () => {});
+    const handler = createPaymentWebhookHandler({ table, rpc: vi.fn() } as unknown as ServiceDb, { onPaymentIssue });
+    const res = await handler(webhook({ ...paid(), event: 'transparent.refunded' }), { params: Promise.resolve({ provider: 'abacatepay' }) });
+    expect(res.status).toBe(200);
+    expect(table).not.toHaveBeenCalled();
+    expect(onPaymentIssue).toHaveBeenCalledWith({ provider: 'abacatepay', externalId: 'pix_char_1', kind: 'refunded', amountCents: 5000 });
+
+    const falha = createPaymentWebhookHandler({ table, rpc: vi.fn() } as unknown as ServiceDb, {
+      onPaymentIssue: async () => {
+        throw new Error('db');
+      },
+    });
+    const r2 = await falha(webhook({ ...paid(), event: 'transparent.disputed' }), { params: Promise.resolve({ provider: 'abacatepay' }) });
+    expect(r2.status).toBe(502);
+    delete process.env.POSTGREST_SERVICE_TOKEN;
+  });
+
+  it('valor divergente no webhook também vira ocorrência', async () => {
+    process.env.POSTGREST_SERVICE_TOKEN = 'tok';
+    __resetPaymentProviders();
+    confirmWith({ id: 'pix_char_1', status: 'PAID', amount: 100 });
+    const table = vi.fn(async (path: string) =>
+      path.startsWith('/payment_intents?provider')
+        ? json([{ id: 'int_1', tenant_id: 't1', amount_cents: 5000, provider: 'abacatepay', external_id: 'pix_char_1', status: 'pending' }])
+        : json({}),
+    );
+    const onPaymentIssue = vi.fn(async () => {});
+    const handler = createPaymentWebhookHandler({ table, rpc: vi.fn() } as unknown as ServiceDb, { onPaymentIssue });
+    const res = await handler(webhook(paid({ amount: 100 })), { params: Promise.resolve({ provider: 'abacatepay' }) });
+    expect(res.status).toBe(422);
+    expect(onPaymentIssue).toHaveBeenCalledWith(expect.objectContaining({ kind: 'amount_mismatch', amountCents: 100 }));
+    expect(table.mock.calls.some(([p]) => p === '/wallet_ledger')).toBe(false);
+    delete process.env.POSTGREST_SERVICE_TOKEN;
+  });
+});
+
 describe('valor divergente no fluxo completo', () => {
   it('webhook com valor diferente da intent não credita (settle → amount_mismatch)', async () => {
+    confirmWith();
     const { settlePayment } = await import('./settle');
     const event = await abacatePayProvider.verifyWebhook(webhook(paid({ amount: 100 })));
     const table = vi.fn(async (path: string) =>
@@ -234,8 +334,58 @@ describe('checkStatus / reconcilePending', () => {
     delete process.env.POSTGREST_SERVICE_TOKEN;
   });
 
+  it('PAID devolve o valor da API para o settle conferir (paidAmount antes de amount)', async () => {
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_char_1', status: 'PAID', amount: 5000, paidAmount: 1 }, error: null }));
+    expect(await abacatePayProvider.checkStatus!('pix_char_1')).toEqual({ externalId: 'pix_char_1', status: 'paid', amountCents: 1 });
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_char_1', status: 'PAID', amount: 5000 }, error: null }));
+    expect(await abacatePayProvider.checkStatus!('pix_char_1')).toMatchObject({ amountCents: 5000 });
+  });
+
+  it('PAID sem valor (ou de outro id) não conclui por aqui — fica para o webhook', async () => {
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_char_1', status: 'PAID' }, error: null }));
+    expect(await abacatePayProvider.checkStatus!('pix_char_1')).toBeNull();
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_outro', status: 'PAID', amount: 5000 }, error: null }));
+    expect(await abacatePayProvider.checkStatus!('pix_char_1')).toBeNull();
+  });
+
+  it('reconcilePending com PAID de valor errado não credita', async () => {
+    process.env.POSTGREST_SERVICE_TOKEN = 'tok';
+    __resetPaymentProviders();
+    fetchMock.mockResolvedValue(json({ data: { id: 'pix_char_1', status: 'PAID', amount: 1 }, error: null }));
+    const table = vi.fn(async (path: string) =>
+      path.startsWith('/payment_intents?provider')
+        ? json([{ id: 'int_1', tenant_id: 't1', amount_cents: 5000, provider: 'abacatepay', external_id: 'pix_char_1', status: 'pending' }])
+        : json({}),
+    );
+    await reconcilePending([{ id: 'int_1', provider: 'abacatepay', external_id: 'pix_char_1' }], { table, rpc: vi.fn() } as unknown as ServiceDb);
+    expect(table.mock.calls.some(([p]) => p === '/wallet_ledger')).toBe(false);
+    delete process.env.POSTGREST_SERVICE_TOKEN;
+  });
+
   it('PENDING não muda nada', async () => {
     fetchMock.mockResolvedValue(json({ data: { id: 'pix_char_1', status: 'PENDING' }, error: null }));
     expect(await abacatePayProvider.checkStatus!('pix_char_1')).toBeNull();
+  });
+});
+
+describe('createPaymentWebhookHandler — confirmação no provedor', () => {
+  it('falha na consulta à API → 502 (reentrega), sem liquidar', async () => {
+    __resetPaymentProviders();
+    fetchMock.mockRejectedValueOnce(new Error('network'));
+    const table = vi.fn();
+    const handler = createPaymentWebhookHandler({ table, rpc: vi.fn() } as unknown as ServiceDb);
+    const res = await handler(webhook(paid()), { params: Promise.resolve({ provider: 'abacatepay' }) });
+    expect(res.status).toBe(502);
+    expect(table).not.toHaveBeenCalled();
+  });
+
+  it('API diz que não pagou → 400, sem liquidar', async () => {
+    __resetPaymentProviders();
+    confirmWith({ id: 'pix_char_1', status: 'PENDING' });
+    const table = vi.fn();
+    const handler = createPaymentWebhookHandler({ table, rpc: vi.fn() } as unknown as ServiceDb);
+    const res = await handler(webhook(paid()), { params: Promise.resolve({ provider: 'abacatepay' }) });
+    expect(res.status).toBe(400);
+    expect(table).not.toHaveBeenCalled();
   });
 });

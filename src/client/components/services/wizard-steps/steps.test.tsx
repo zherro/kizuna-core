@@ -3,6 +3,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { AppPreferencesProvider } from '../../../providers/app-preferences-provider';
 import { SERVICE_WIZARD_STEPS } from './index';
+import { buildModerationFields } from './step-moderation';
 import type { WizardStepProps } from '../../wizard/types';
 import type { ServiceWizardState } from '../service-type';
 
@@ -66,6 +67,15 @@ describe('SERVICE_WIZARD_STEPS', () => {
     const en = SERVICE_WIZARD_STEPS.moderation.enabled as (c: unknown) => boolean;
     expect(en({ mode: 'review' })).toBe(true);
     expect(en({ mode: 'edit' })).toBe(false);
+  });
+
+  it('moderação: "Motivo da recusa" só aparece ao recusar', () => {
+    const t = { reasons: {} } as unknown as Parameters<typeof buildModerationFields>[0];
+    const names = (decision?: string) => buildModerationFields(t, decision).map((f) => f.name);
+    expect(names('rejected')).toEqual(['decision', 'rejectionReason', 'decisionNote']);
+    expect(names('approved')).toEqual(['decision', 'decisionNote']);
+    expect(names('escalated')).toEqual(['decision', 'decisionNote']);
+    expect(names('')).toEqual(['decision', 'decisionNote']);
   });
 });
 

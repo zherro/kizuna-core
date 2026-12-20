@@ -55,7 +55,7 @@ O prazo `ipRetentionDays` é lido pelo job do banco, não pelo app: ver [Retenç
 
 ## Pré-requisitos
 
-- **`POSTGREST_SERVICE_TOKEN` é obrigatório** para registrar eventos: a rota grava com o papel
+- **O acesso de serviço é obrigatório** (`PGRST_JWT_SECRET`, de onde o app assina o token) para registrar eventos: a rota grava com o papel
   `service_role` (`node kizuna-core/cli token service`). Os outros docs do core chamam o token de
   opcional; para o analytics não é. Sem ele a rota responde 200 com `tracked` falso e avisa **uma vez**
   no log do servidor (`POSTGREST_SERVICE_TOKEN não configurado`).

@@ -124,6 +124,9 @@ export function ServicoWizardPage({
   const { user } = useAuth();
   // Seção "Vínculos" (código/tags/título dos vinculados): só com a permissão `services.link`.
   const canLinkService = user?.hasPerm?.('services', 'link') === true;
+  // Quem não modera e edita anúncio no ar: mudar título, descrição ou fotos devolve para a análise
+  // (guard do banco, migration 0075 do app). Avisa antes, para não ser surpresa.
+  const canModerate = user?.hasPerm?.('services', 'moderate') === true;
   const t = messages.wizard.page;
   const { config, layoutProps, assistantEnabled } = useMemo(
     () => createWizardFromJson<ServiceWizardState>(
@@ -368,7 +371,19 @@ export function ServicoWizardPage({
     );
   }
 
+  const editingLiveAd = mode === 'edit' && record?.status === 'active' && !canModerate;
+
   return (
+    <>
+      {editingLiveAd ? (
+        <p
+          role="note"
+          className="mx-auto mb-3 w-full max-w-3xl rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          Se você mudar o título, a descrição ou as fotos, o anúncio sai do ar e volta para a
+          análise da equipe. Preço, horário e outros dados mudam na hora.
+        </p>
+      ) : null}
     <Wizard<ServiceWizardState>
       config={config}
       mode={mode}
@@ -384,5 +399,6 @@ export function ServicoWizardPage({
       resumeAtFirstIncomplete={mode === 'edit' && record?.status === 'draft'}
       {...layoutProps}
     />
+    </>
   );
 }

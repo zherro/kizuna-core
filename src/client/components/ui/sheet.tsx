@@ -2,9 +2,8 @@
 
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { Button } from './button';
+import { CloseButton } from './close-button';
 
 interface SheetContextType {
   open: boolean;
@@ -108,16 +107,10 @@ const SheetContent = React.forwardRef<HTMLDivElement, SheetContentProps>(
           {...props}
         >
           {showClose && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Fechar"
+            <CloseButton
               onClick={() => onOpenChange(false)}
-              className={cn('absolute right-3 top-3 h-8 w-8', closeClassName)}
-            >
-              <X className="h-4 w-4" />
-            </Button>
+              className={cn('absolute right-2 top-2', closeClassName)}
+            />
           )}
           {children}
         </div>

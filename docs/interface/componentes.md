@@ -23,7 +23,9 @@ Grouped by folder:
 - `lists/` — card/list shells: `FilterStatCard`, `EntityListCard`, `MediaResultCard`, `ListingResultCard`,
   `IconChoiceGrid`, `ChipToggleList`, `EmptyStateCard`, `EntityGridList` (card/list toggle with
   localStorage persistence).
-- `overlay/` — `ModalPanel` (slide-in side panel), `ConfirmDialog`.
+- `overlay/` — `ModalPanel` (slide-in side panel), `ConfirmDialog`. The "X" of every modal, sheet and
+  drawer is `ui/close-button` (`CloseButton`, 44 px circle, neutral); the app recolors all of them at
+  once with a `.botao-fechar` rule in its CSS.
 - `avatars/`, `cards/`, `google-form/` — smaller, single-purpose pieces.
 - Loose in the folder root: `ExperiencePill`, `FixedBottomProgress`, `MosaicGrid`, `ToggleRow`,
   `ChannelChip`, `ScheduleRow`, `Section`, `ChoiceCard`, `SectionIllustration`, `InlineAlert`,

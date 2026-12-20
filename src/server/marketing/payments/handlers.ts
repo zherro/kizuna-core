@@ -5,7 +5,7 @@ import { hasServiceAccess, serviceDb, type ServiceDb } from '../../service-db';
 import { defaultProviderId, getPaymentProvider } from './registry';
 import { parsePurpose, planPurpose, type Purpose } from './purpose';
 import { settlePayment } from './settle';
-import type { PaymentIntent } from './types';
+import type { PaymentIntent, PaymentIssue } from './types';
 import { projectChargeFields } from './reference';
 import { projectChargeReference } from './reference-config';
 
@@ -197,23 +197,57 @@ export function createCheckoutHandler() {
   };
 }
 
+export type PaymentWebhookOptions = {
+  /**
+   * Estorno, contestação ou valor pago diferente do cobrado: o app registra e avisa a operação
+   * (o core não sabe quem opera). Lançar = falha transitória (502, o provedor reentrega).
+   * Sem ele, estorno/contestação respondem 200 e não fazem nada — como antes, mas sem o 400
+   * que fazia o provedor achar o webhook quebrado.
+   */
+  onPaymentIssue?(issue: PaymentIssue): Promise<void>;
+};
+
 /**
  * POST /api/marketing/webhook/<provedor> — o provedor avisa que pagou. Autenticidade = assinatura,
  * verificada pelo provedor sobre o corpo cru. Resposta 200 só se liquidou (ou já estava liquidado);
  * 5xx faz o provedor reentregar.
  */
-export function createPaymentWebhookHandler(db: ServiceDb = serviceDb) {
+export function createPaymentWebhookHandler(db: ServiceDb = serviceDb, opts: PaymentWebhookOptions = {}) {
   return async function POST(request: Request, ctx: { params: Promise<{ provider: string }> }) {
     const { provider: providerId } = await ctx.params;
     const provider = getPaymentProvider(providerId);
     if (!provider || provider.id !== providerId) return NextResponse.json({ ok: false }, { status: 404 });
 
-    const event = await provider.verifyWebhook(request).catch(() => null);
+    // `null` = inválido/irrelevante (400). Exceção = falha transitória (ex.: a confirmação no
+    // provedor não respondeu): 502 para o provedor reentregar, sem liquidar nada.
+    let event: Awaited<ReturnType<typeof provider.verifyWebhook>>;
+    try {
+      event = await provider.verifyWebhook(request);
+    } catch {
+      return NextResponse.json({ ok: false }, { status: 502 });
+    }
     if (!event) return NextResponse.json({ ok: false }, { status: 400 });
 
     if (!hasServiceAccess()) return NextResponse.json({ ok: false }, { status: 503 });
+
+    const report = async (kind: PaymentIssue['kind']) => {
+      if (!opts.onPaymentIssue) return true;
+      try {
+        await opts.onPaymentIssue({ provider: provider.id, externalId: event.externalId, kind, amountCents: event.amountCents });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (event.status === 'refunded' || event.status === 'disputed') {
+      return (await report(event.status))
+        ? NextResponse.json({ ok: true, ignored: event.status })
+        : NextResponse.json({ ok: false }, { status: 502 });
+    }
+
     const result = await settlePayment(db, provider.id, event).catch(() => ({ ok: false as const, reason: 'error' as const }));
     if (result.ok) return NextResponse.json({ ok: true });
+    if (result.reason === 'amount_mismatch') await report('amount_mismatch');
     if (result.reason === 'not_found' || result.reason === 'amount_mismatch') {
       return NextResponse.json({ ok: false, reason: result.reason }, { status: 422 });
     }

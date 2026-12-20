@@ -13,6 +13,12 @@ export {
 export { applyAssistPatch } from './apply-assist-patch';
 export { createResourcePersister } from './persist-resource';
 export { WizardShell } from './wizard-shell';
+export {
+  railStepStatus,
+  WIZARD_STEP_INCOMPLETE_LABEL,
+  type WizardRailStep,
+  type WizardRailStatus,
+} from './wizard-rail';
 export { WizardScrollShell } from './wizard-scroll-shell';
 export { WizardLayoutToggle } from './wizard-layout-toggle';
 export { WizardHeaderPortal } from './wizard-header-portal';

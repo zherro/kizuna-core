@@ -1,6 +1,6 @@
 'use client';
 
-import { X } from 'lucide-react';
+import { CloseButton } from '../ui/close-button';
 import { NaviIcon } from './navi-icon';
 import { NaviComposer } from './navi-composer';
 import type { WizardConversationView } from './use-wizard-conversation';
@@ -28,9 +28,7 @@ export function NaviPanel({ conv }: { conv: WizardConversationView }) {
             <NaviIcon className="h-4 w-4" />
           </span>
           <span className="flex-1 text-sm font-semibold">Naví</span>
-          <button type="button" onClick={() => conv.setPanelOpen(false)} aria-label="Fechar">
-            <X className="h-4 w-4" />
-          </button>
+          <CloseButton onClick={() => conv.setPanelOpen(false)} />
         </header>
 
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3 text-sm">

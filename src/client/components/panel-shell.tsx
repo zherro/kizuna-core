@@ -10,10 +10,12 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react';
-import { ChevronRight, LogOut, UserRound, X } from 'lucide-react';
+import { ChevronRight, LogOut, UserRound } from 'lucide-react';
 import { buttonVariants } from './ui/button';
-import { useAuth } from '../providers/auth-provider';
-import { avatarImgProps, useUserAvatarUrl } from '../hooks/use-user-avatar-url';
+import { CloseButton } from './ui/close-button';
+import { nameInitial, useAuth } from '../providers/auth-provider';
+import { avatarImgProps, useUserProfileBasics } from '../hooks/use-user-avatar-url';
+import { contatoResumido, nomeDoCartao } from './panel-shell-pessoa';
 import { HIDE_WHEN_IMMERSIVE } from '../hooks/use-immersive-mode';
 import { cn } from '../../lib/utils';
 import type { PermissionActions } from '../../types/auth';
@@ -189,6 +191,12 @@ export type PanelShellBaseProps = {
    * `collapsed` para mostrar só o ícone com o menu recolhido.
    */
   navFooter?: (collapsed: boolean) => ReactNode;
+  /**
+   * Cartão da pessoa resumido (cabeçalho e menu em grade): o primeiro nome do perfil no lugar do
+   * nome inteiro (sem nome: "Meu perfil") e o contato encurtado — celular "(65) ****-9977",
+   * e-mail "nome@***" —, para não deixar o contato inteiro na tela principal.
+   */
+  compactUserCard?: boolean;
 };
 
 export function PanelShellBase({
@@ -206,9 +214,21 @@ export function PanelShellBase({
   mobileMenu = 'drawer',
   mobileMenuTop,
   navFooter,
+  compactUserCard = false,
 }: PanelShellBaseProps) {
   const { user, logout } = useAuth();
-  const avatarUrl = useUserAvatarUrl(user?.user_id);
+  const { avatarUrl, fullName } = useUserProfileBasics(user?.user_id);
+  const cartaoNome = compactUserCard && user ? nomeDoCartao(fullName, user.name) : user?.name;
+  const cartaoDetalhe = user?.subtitle
+    ? compactUserCard
+      ? contatoResumido(user.subtitle)
+      : subtituloLegivel(user.subtitle)
+    : null;
+  const cartaoInicial = compactUserCard
+    ? cartaoNome && cartaoNome !== 'Meu perfil'
+      ? nameInitial(cartaoNome)
+      : ''
+    : user?.initials;
   const [failedAvatar, setFailedAvatar] = useState('');
   const showAvatar = avatarUrl !== '' && failedAvatar !== avatarUrl;
   const pathname = usePathname();
@@ -389,17 +409,11 @@ export function PanelShellBase({
                 )}
               </Link>
 
-              <button
-                type="button"
+              <CloseButton
                 aria-label="Fechar menu lateral"
-                className={cn(
-                  buttonVariants({ variant: 'ghost', size: 'icon' }),
-                  'shrink-0 rounded-xl bg-danger/10 text-danger hover:bg-danger/20 lg:hidden'
-                )}
+                className="lg:hidden"
                 onClick={() => setMobileOpen(false)}
-              >
-                <X className="h-4 w-4" />
-              </button>
+              />
             </div>
 
             {branding.logo ? <div className="mt-4 h-px bg-border" /> : null}
@@ -471,15 +485,18 @@ export function PanelShellBase({
             ) : null}
             {visibleNavigationGroups.map((group, groupIndex) => (
               <div key={`${groupIndex}:${group.title}`} className="space-y-1.5">
-                {/* Título do grupo legível: sem caixa alta espaçada, mínimo de 13 px. */}
-                <p
-                  className={cn(
-                    'font-titulo px-3 text-[0.8125rem] font-medium text-muted-foreground',
-                    collapsed && 'lg:hidden'
-                  )}
-                >
-                  {group.title}
-                </p>
+                {/* Título do grupo legível: sem caixa alta espaçada, mínimo de 13 px. Grupo sem
+                    título (ex.: um atalho sozinho no topo) não ganha linha vazia. */}
+                {group.title ? (
+                  <p
+                    className={cn(
+                      'font-titulo px-3 text-[0.8125rem] font-medium text-muted-foreground',
+                      collapsed && 'lg:hidden'
+                    )}
+                  >
+                    {group.title}
+                  </p>
+                ) : null}
 
                 <div className="space-y-1">
                   {group.items.map((item) => {
@@ -543,8 +560,8 @@ export function PanelShellBase({
           className="h-full w-full object-cover"
           {...avatarImgProps(() => setFailedAvatar(avatarUrl))}
         />
-      ) : user?.initials ? (
-        user.initials
+      ) : cartaoInicial ? (
+        cartaoInicial
       ) : (
         // Nome sem letra no começo (ex.: celular mascarado): ícone, não "(".
         <UserRound className="h-1/2 w-1/2" aria-hidden />
@@ -567,25 +584,16 @@ export function PanelShellBase({
       >
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-background/95 px-4 py-2 shadow-sm backdrop-blur">
           <p className="font-titulo text-lg font-medium">Menu</p>
-          <button
-            type="button"
-            aria-label="Fechar menu"
-            onClick={() => setMobileOpen(false)}
-            className="grid size-11 place-items-center rounded-full bg-muted/70 text-foreground transition hover:bg-accent"
-          >
-            <X className="size-5" aria-hidden />
-          </button>
+          <CloseButton aria-label="Fechar menu" onClick={() => setMobileOpen(false)} />
         </div>
 
         <div className="flex flex-col gap-7 px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
           <div className="flex items-center gap-3 rounded-[var(--ui-radius-card,1rem)] bg-card p-4 shadow-[var(--shadow-soft-2)]">
             {renderAvatar('size-14 text-lg')}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-lg font-medium text-foreground">{user?.name}</p>
-              {user?.subtitle ? (
-                <p className="truncate text-[0.9375rem] text-muted-foreground">
-                  {subtituloLegivel(user.subtitle)}
-                </p>
+              <p className="truncate text-lg font-medium text-foreground">{cartaoNome}</p>
+              {cartaoDetalhe ? (
+                <p className="truncate text-[0.9375rem] text-muted-foreground">{cartaoDetalhe}</p>
               ) : null}
             </div>
             {userProfileHref ? (
@@ -630,10 +638,18 @@ export function PanelShellBase({
           {visibleNavigationGroups.map((group, groupIndex) => {
             const tituloId = `menu-grade-${groupIndex}`;
             return (
-              <section key={`${groupIndex}:${group.title}`} aria-labelledby={tituloId}>
-                <h2 id={tituloId} className="mb-3 font-titulo text-base font-medium text-foreground">
-                  {group.title}
-                </h2>
+              <section
+                key={`${groupIndex}:${group.title}`}
+                aria-labelledby={group.title ? tituloId : undefined}
+              >
+                {group.title ? (
+                  <h2
+                    id={tituloId}
+                    className="mb-3 font-titulo text-base font-medium text-foreground"
+                  >
+                    {group.title}
+                  </h2>
+                ) : null}
                 <ul className="grid grid-cols-4 gap-x-1 gap-y-4">
                   {group.items.map((item) => {
                     const Icon = item.icon;
@@ -789,8 +805,8 @@ export function PanelShellBase({
                       className="h-full w-full object-cover"
                       {...avatarImgProps(() => setFailedAvatar(avatarUrl))}
                     />
-                  ) : user?.initials ? (
-                    user.initials
+                  ) : cartaoInicial ? (
+                    cartaoInicial
                   ) : (
                     // Nome sem letra no começo (ex.: celular mascarado): ícone, não "(".
                     <UserRound className="h-5 w-5" aria-hidden />
@@ -803,10 +819,10 @@ export function PanelShellBase({
                         href={userProfileHref}
                         className="block truncate rounded-sm text-sm font-semibold text-primary underline decoration-primary/60 underline-offset-2 transition-colors hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        {user?.name}
+                        {cartaoNome}
                       </Link>
                     ) : (
-                      <p className="truncate text-sm font-semibold text-foreground">{user?.name}</p>
+                      <p className="truncate text-sm font-semibold text-foreground">{cartaoNome}</p>
                     )}
                     {roleTag ? (
                       <span className="shrink-0 rounded bg-muted px-1.5 py-px text-[9px] font-medium uppercase leading-none tracking-wide text-muted-foreground">
@@ -815,7 +831,7 @@ export function PanelShellBase({
                     ) : null}
                   </div>
                   <p className="truncate text-xs text-muted-foreground">
-                    {user?.subtitle ? subtituloLegivel(user.subtitle) : null}
+                    {cartaoDetalhe}
                   </p>
                 </div>
                 <button

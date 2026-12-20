@@ -16,6 +16,8 @@ import { apiError } from './api-error';
 import {
   signSession,
   getSession,
+  verifySession,
+  SESSION_COOKIE_NAME,
   maskEmail,
   getDisplayNameFromEmail,
   getDisplayName,
@@ -23,9 +25,13 @@ import {
   isConfigError,
 } from './auth';
 import { verifyCaptcha } from './captcha';
+import { MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from './password-set';
+import { persistSessionRevocation, revokeSessionToken } from './account/session-revocation';
 import { purposeAuthHeader } from './session-issue';
 import { checkLockout, recordLoginFailure, clearLoginFailures } from './login-lockout';
 import { safeReportAccountRecreation } from './account/report-recreation';
+import { restaurarRoot } from './ver-como-handlers';
+import { VER_COMO_COOKIE_ROOT } from './ver-como';
 
 export type LoginRequestBody = {
   email?: string;
@@ -53,14 +59,56 @@ function asError(error: unknown): Error {
 
 const clientIp = trustedClientIp;
 
-/** Resposta 400 padrão para captcha ausente/inválido. */
-function captchaRejection(reason: string): Response {
+/**
+ * Tira e-mails de um texto de erro do Postgres/PostgREST antes de ir para log ou resposta — ex.:
+ * `Key (email)=(fulano@x.com) already exists.` → `Key (email)=(fu***@x.com) already exists.`.
+ * Outro valor dentro de `Key (...)=(...)` (login, CPF…) vira `***`.
+ */
+export function maskPgErrorText(text: string | undefined): string | undefined {
+  if (!text) return text;
+  const emailRe = /[^\s@()<>,;:"']+@[^\s@()<>,;:"']+/g;
+  return text
+    .replace(/(Key \([^)]*\)=\()([^)]*)(\))/g, (_m, open: string, value: string, close: string) => {
+      const masked = value.includes('@') ? value.replace(emailRe, (e) => maskEmail(e)) : '***';
+      return `${open}${masked}${close}`;
+    })
+    .replace(emailRe, (e) => (e.includes('***@') ? e : maskEmail(e)));
+}
+
+/** Lê um cookie do header `Cookie` da requisição (sem depender de `next/headers`). */
+function readCookie(request: Request, name: string): string | null {
+  const header = request.headers.get('cookie');
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    const raw = part.slice(eq + 1).trim();
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return null;
+}
+
+/**
+ * Resposta padrão para captcha recusado: 400 (ausente/inválido) ou 503 quando o Turnstile não
+ * respondeu em produção (fail-closed) — aí com a mensagem amigável do `verifyCaptcha`.
+ */
+function captchaRejection(reason: string, message?: string): Response {
+  const unavailable = reason === 'unavailable';
   return NextResponse.json(
     {
-      message: 'Verificacao de seguranca falhou. Recarregue a pagina e tente novamente.',
-      error: apiError({ code: '400', message: 'captcha_failed', details: reason }),
+      message: message ?? 'Verificacao de seguranca falhou. Recarregue a pagina e tente novamente.',
+      error: apiError({
+        code: unavailable ? '503' : '400',
+        message: 'captcha_failed',
+        details: reason,
+      }),
     },
-    { status: 400 }
+    { status: unavailable ? 503 : 400 }
   );
 }
 
@@ -132,7 +180,7 @@ export function createLoginHandler(pgrstRpc: PgrstRpc) {
         email: emailMasked,
         reason: captcha.reason,
       });
-      return captchaRejection(captcha.reason);
+      return captchaRejection(captcha.reason, captcha.message);
     }
 
     try {
@@ -331,11 +379,11 @@ export function createRegisterHandler(
       return NextResponse.json({ message: 'Email invalido.' }, { status: 400 });
     }
 
-    if (password.length < 6) {
-      return NextResponse.json(
-        { message: 'A senha deve ter pelo menos 6 caracteres.' },
-        { status: 400 }
-      );
+    // Mínimo só para senha NOVA (8). O login não cobra mínimo: quem já tem senha de 6/7 entra.
+    // O `.trim()` acima é igual ao do login — tirar de um lado só trancaria quem cadastrou com
+    // espaço no começo/fim.
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      return NextResponse.json({ message: PASSWORD_TOO_SHORT_MESSAGE }, { status: 400 });
     }
 
     if (requireTerms && !acceptTerms) {
@@ -354,7 +402,7 @@ export function createRegisterHandler(
         email: emailMasked,
         reason: captcha.reason,
       });
-      return captchaRejection(captcha.reason);
+      return captchaRejection(captcha.reason, captcha.message);
     }
 
     try {
@@ -362,19 +410,22 @@ export function createRegisterHandler(
       const signupRes = await pgrstRpc(
         'fun_auth__signup_bootstrap',
         { p_login: email, p_password: password },
-        // funções vivem no schema auth; sem o header o PostgREST procura no 1º de PGRST_DB_SCHEMAS
-        { auth: null, schema: 'auth' }
+        // funções vivem no schema auth; sem o header o PostgREST procura no 1º de PGRST_DB_SCHEMAS.
+        // JWT com purpose=signup: o banco recusa o cadastro direto no PostgREST (migration 0060).
+        { auth: purposeAuthHeader('signup'), schema: 'auth' }
       );
 
       const signupJson =
         ((await signupRes.json().catch(() => null)) as Record<string, unknown> | null) ?? null;
 
       if (!signupRes.ok) {
-        const signupErrorMessage = (signupJson?.message as string | undefined) ?? '';
-        const signupErrorDetails =
+        // O Postgres põe o e-mail no erro (`Key (email)=(…)`): mascarado antes de log/resposta.
+        const signupErrorMessage = maskPgErrorText(signupJson?.message as string | undefined) ?? '';
+        const signupErrorDetails = maskPgErrorText(
           (signupJson?.details as string | undefined) ||
-          (signupJson?.hint as string | undefined) ||
-          (signupJson?.error as string | undefined);
+            (signupJson?.hint as string | undefined) ||
+            (signupJson?.error as string | undefined)
+        );
         const signupErrorCode = String((signupJson?.code as string | number | undefined) ?? '');
 
         if (
@@ -540,9 +591,26 @@ export function createRegisterHandler(
 
 /**
  * Factory para criar handler de LOGOUT.
+ * Durante o "ver como usuário", sair da conta é voltar para a conta do root (`restaurarRoot`).
  */
 export function createLogoutHandler() {
-  return async function handleLogout(_request: Request): Promise<Response> {
+  return async function handleLogout(request: Request): Promise<Response> {
+    // Encerra ESTA sessão no servidor, não só no navegador: quem copiou o JWT não consegue mais
+    // usá-lo (o proxy passa a tratá-lo como revogado). Outros aparelhos seguem logados. Vale
+    // também para a sessão do "ver como usuário" que está sendo encerrada abaixo.
+    const token = readCookie(request, SESSION_COOKIE_NAME);
+    const current = token ? verifySession(token) : null;
+    if (current?.user_id && typeof current.iat === 'number') {
+      const exp = (current as { exp?: unknown }).exp;
+      const expSec = typeof exp === 'number' ? exp : undefined;
+      revokeSessionToken(current.user_id, current.iat, expSec);
+      // R8-3: no banco também — a lista em memória some no próximo deploy.
+      await persistSessionRevocation(current.user_id, current.iat, expSec);
+    }
+
+    const restored = await restaurarRoot(request, 'logout');
+    if (restored.ok) return restored.response;
+
     const response = NextResponse.json({ message: 'Logout realizado com sucesso.' });
 
     response.cookies.set({
@@ -554,6 +622,8 @@ export function createLogoutHandler() {
       maxAge: 0,
       secure: process.env.NODE_ENV === 'production',
     });
+    // Um `session_root` que tenha sobrado (visão encerrada fora do fluxo) também sai.
+    response.cookies.set({ name: VER_COMO_COOKIE_ROOT, value: '', path: '/', maxAge: 0 });
 
     return response;
   };
@@ -578,6 +648,9 @@ export function createMeHandler() {
         tenant_type: session.tenant_type,
         perms: session.perms,
         is_root: session.is_root,
+        ...(session.impersonado_por_nome
+          ? { impersonado_por_nome: session.impersonado_por_nome }
+          : {}),
       },
     });
   };

@@ -4,12 +4,12 @@ import { pgrstRpc, pgrstTable } from './postrest/conn';
 /**
  * Acesso ao PostgREST como `service_role` (sql/0117: BYPASSRLS + GRANTs mínimos). Só para
  * operações do servidor que a sessão do usuário não pode fazer (excluir conta, abrir ticket do
- * sistema, checar revogação de sessão). Sem POSTGREST_SERVICE_TOKEN lança
- * `ServiceUnavailableError`: quem chama decide se isso vira 503 ou no-op.
+ * sistema, checar revogação de sessão). Sem PGRST_JWT_SECRET (nem
+ * POSTGREST_SERVICE_TOKEN) lança `ServiceUnavailableError`: quem chama decide se isso vira 503 ou no-op.
  */
 export class ServiceUnavailableError extends Error {
   constructor() {
-    super('POSTGREST_SERVICE_TOKEN não configurado (rode: kizuna token service).');
+    super('Acesso de serviço indisponível: defina PGRST_JWT_SECRET.');
     this.name = 'ServiceUnavailableError';
   }
 }

@@ -15,6 +15,14 @@
  *   E `AUTH_CAPTCHA_ENABLED !== "false"`.
  *
  * Sem as keys, o captcha simplesmente não existe (nem no server, nem na UI).
+ *
+ * Turnstile fora do ar (rede, timeout, 5xx):
+ * - produção (`NODE_ENV=production`) → RECUSA (fail-closed, `reason: 'unavailable'`), com a mensagem
+ *   amigável `CAPTCHA_UNAVAILABLE_MESSAGE`. Antes deixava passar, o que anulava o captcha justo
+ *   quando alguém derrubasse/bloqueasse a verificação.
+ * - `TURNSTILE_FAIL_OPEN=1` (ou `true`) → volta a deixar passar. Só para emergência (Cloudflare
+ *   fora por muito tempo travando login/cadastro); tire assim que normalizar.
+ * - fora de produção (dev/teste) → deixa passar, como sempre.
  */
 
 import cfg from '@/../kizuna.config.json';
@@ -34,7 +42,18 @@ export function isCaptchaEnabled(): boolean {
 
 export type VerifyCaptchaResult =
   | { ok: true }
-  | { ok: false; reason: 'missing' | 'invalid' | 'config' };
+  | { ok: false; reason: 'missing' | 'invalid' | 'config' | 'unavailable'; message?: string };
+
+/** Mensagem para a pessoa quando o Turnstile não respondeu (fail-closed em produção). */
+export const CAPTCHA_UNAVAILABLE_MESSAGE =
+  'Não deu para confirmar que você não é um robô. Tente de novo em instantes.';
+
+/** Turnstile fora do ar → recusa? Só em produção e sem a flag de emergência `TURNSTILE_FAIL_OPEN`. */
+function failClosedOnOutage(): boolean {
+  const flag = process.env.TURNSTILE_FAIL_OPEN?.trim().toLowerCase();
+  if (flag === '1' || flag === 'true') return false;
+  return process.env.NODE_ENV === 'production';
+}
 
 /**
  * Verifica um token do Turnstile contra a API da Cloudflare.
@@ -43,8 +62,8 @@ export type VerifyCaptchaResult =
  * - Habilitado e sem token → `{ ok: false, reason: 'missing' }`.
  * - `success: true`  → `{ ok: true }`.
  * - `success: false` → `{ ok: false, reason: 'invalid' }`.
- * - Erro de rede/timeout → `{ ok: true }` (fail-open: instabilidade do Turnstile
- *   não pode derrubar login/registro; loga `console.warn`).
+ * - Erro de rede/timeout/5xx → em produção `{ ok: false, reason: 'unavailable', message }`
+ *   (fail-closed); com `TURNSTILE_FAIL_OPEN=1` ou fora de produção, `{ ok: true }`. Loga `console.warn`.
  */
 export async function verifyCaptcha(
   token: string | undefined | null,
@@ -69,10 +88,18 @@ export async function verifyCaptcha(
       body,
       signal: AbortSignal.timeout(5000),
     });
+    if (typeof res.status === 'number' && res.status >= 500) {
+      throw new Error(`siteverify respondeu ${res.status}`);
+    }
     const data = (await res.json()) as { success?: boolean };
     return data.success ? { ok: true } : { ok: false, reason: 'invalid' };
   } catch (err) {
-    console.warn('[captcha] verificação do Turnstile falhou; deixando passar (fail-open):', err);
+    const detail = err instanceof Error ? err.message : String(err);
+    if (failClosedOnOutage()) {
+      console.warn('[captcha] verificação do Turnstile falhou; recusando (fail-closed):', detail);
+      return { ok: false, reason: 'unavailable', message: CAPTCHA_UNAVAILABLE_MESSAGE };
+    }
+    console.warn('[captcha] verificação do Turnstile falhou; deixando passar (fail-open):', detail);
     return { ok: true };
   }
 }

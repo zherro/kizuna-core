@@ -281,7 +281,13 @@ function PromptEditor({
   prompt,
   categories,
   onSaved,
-}: Readonly<{ prompt: Prompt; categories: CategoryOption[]; onSaved: () => void }>) {
+  showProviders,
+}: Readonly<{
+  prompt: Prompt;
+  categories: CategoryOption[];
+  onSaved: () => void;
+  showProviders: boolean;
+}>) {
   const [form, setForm] = React.useState(prompt);
   const [serviceId, setServiceId] = React.useState('');
   const [result, setResult] = React.useState<TestResult | null>(null);
@@ -372,21 +378,25 @@ function PromptEditor({
         </p>
       </div>
       <div className="grid gap-3 md:grid-cols-4">
-        <div className="space-y-1.5">
-          <Label>Provedor</Label>
-          <select className={SELECT_CLASS} value={form.provider ?? ''} onChange={(e) => set('provider', e.target.value || null)}>
-            <option value="">Padrão do sistema</option>
-            {PROVIDERS.map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1.5">
-          <Label>Modelo</Label>
-          <Input value={form.model ?? ''} onChange={(e) => set('model', e.target.value || null)} />
-        </div>
+        {showProviders ? (
+          <>
+            <div className="space-y-1.5">
+              <Label>Provedor</Label>
+              <select className={SELECT_CLASS} value={form.provider ?? ''} onChange={(e) => set('provider', e.target.value || null)}>
+                <option value="">Padrão do sistema</option>
+                {PROVIDERS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Modelo</Label>
+              <Input value={form.model ?? ''} onChange={(e) => set('model', e.target.value || null)} />
+            </div>
+          </>
+        ) : null}
         <div className="space-y-1.5">
           <Label>Temperatura</Label>
           <Input
@@ -453,7 +463,7 @@ function PromptEditor({
   );
 }
 
-function PromptsTab() {
+function PromptsTab({ showProviders }: Readonly<{ showProviders: boolean }>) {
   const [prompts, setPrompts] = React.useState<Prompt[]>([]);
   const [categories, setCategories] = React.useState<CategoryOption[]>([]);
   const [error, setError] = React.useState('');
@@ -479,7 +489,13 @@ function PromptsTab() {
     <div className="space-y-6">
       <Feedback text={error} error />
       {prompts.map((p) => (
-        <PromptEditor key={`${p.id}-${p.version}`} prompt={p} categories={categories} onSaved={load} />
+        <PromptEditor
+          key={`${p.id}-${p.version}`}
+          prompt={p}
+          categories={categories}
+          onSaved={load}
+          showProviders={showProviders}
+        />
       ))}
       {prompts.length === 0 && !error ? (
         <p className="text-sm text-muted-foreground">Nenhum prompt cadastrado.</p>
@@ -554,27 +570,32 @@ function RunsTab() {
   );
 }
 
-/** Administração root da IA: provedores/chaves, prompts (com teste) e execuções da revisão de textos. */
-export function AiAdminScreen() {
+/**
+ * Administração root da IA: provedores/chaves, prompts (com teste) e execuções da revisão de textos.
+ * `showProviders={false}` esconde a escolha de provedor, modelo e chave (app com `setSkillRunner`).
+ */
+export function AiAdminScreen({ showProviders = true }: Readonly<{ showProviders?: boolean }>) {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8 md:px-6">
       <header className="space-y-1">
         <h1 className="text-xl font-semibold text-foreground">Inteligência artificial</h1>
         <p className="text-sm text-muted-foreground">
-          Provedores e chaves, prompts de revisão de texto e execuções em lote.
+          {showProviders ? 'Provedores e chaves, prompts' : 'Prompts'} de revisão de texto e execuções em lote.
         </p>
       </header>
-      <Tabs defaultValue="providers">
+      <Tabs defaultValue={showProviders ? 'providers' : 'prompts'}>
         <TabsList>
-          <TabsTrigger value="providers">Provedores e chaves</TabsTrigger>
+          {showProviders ? <TabsTrigger value="providers">Provedores e chaves</TabsTrigger> : null}
           <TabsTrigger value="prompts">Prompts</TabsTrigger>
           <TabsTrigger value="runs">Execuções</TabsTrigger>
         </TabsList>
-        <TabsContent value="providers" className="mt-4">
-          <ProvidersTab />
-        </TabsContent>
+        {showProviders ? (
+          <TabsContent value="providers" className="mt-4">
+            <ProvidersTab />
+          </TabsContent>
+        ) : null}
         <TabsContent value="prompts" className="mt-4">
-          <PromptsTab />
+          <PromptsTab showProviders={showProviders} />
         </TabsContent>
         <TabsContent value="runs" className="mt-4">
           <RunsTab />

@@ -114,8 +114,32 @@ número e IP, teto diário e Turnstile.
 - A Twilio aceita a mensagem (`201 queued`) antes de entregar. Falha de entrega, como número sem
   WhatsApp (`63003`) ou janela fechada (`63016`), chega **depois**, no status da mensagem. Por
   isso o fallback para SMS só acontece em erro **síncrono** (credencial, número inválido, 429,
-  5xx, rede). Quem não recebe pede outro código depois do cooldown. Receber o status por webhook
-  (`StatusCallback`) é melhoria futura.
+  5xx, rede). Quem não recebe pede outro código depois do cooldown. Para o caso do nono dígito,
+  veja a seção abaixo.
+
+### Celular brasileiro com ou sem o 9
+
+Contas de WhatsApp antigas podem estar registradas **sem** o nono dígito (`+55 65 8xxx-xxxx`). A
+pessoa digita com o 9 e não sabe como a conta dela está. O canal `twilio-whatsapp`
+(`channel/whatsapp-endereco.ts`) resolve sem mandar para as duas formas:
+
+1. Manda na forma que **já foi entregue** antes para aquele número, ou na digitada.
+2. Se a Twilio recusa **na hora** por destinatário (`21211`, `21608`, `21614`, `63003`, `63015`,
+   `63024`), tenta a **outra** forma (com ↔ sem o 9), uma vez. Outros erros (modelo, janela,
+   conta) não trocam o número.
+3. Com `TWILIO_STATUS_CALLBACK_URL` (URL pública da rota de status do projeto), cada envio pede o
+   aviso de entrega. `handleStatus(params)` do canal trata o aviso:
+   - `delivered`/`read` → lembra a forma (`addressBook.remember`);
+   - `failed`/`undelivered` por destinatário → reenvia o **mesmo** conteúdo (o mesmo código) na
+     outra forma, se ela ainda não foi tentada.
+
+O caderno de formas (`WhatsAppAddressBook`) é em memória por padrão; o projeto pode passar um no
+banco com `createTwilioChannel({ transport: 'whatsapp', addressBook })` e registrar por cima do
+embutido (`registerPhoneChannel`). A rota de status confere `X-Twilio-Signature` com
+`twilioSignatureOk(authToken, URL_configurada, params, assinatura)` — use a URL configurada, não o
+`request.url` (atrás de proxy elas não batem). As mensagens à espera do aviso ficam em memória da
+instância que enviou; com várias réplicas, o aviso que cai em outra responde `ignorado` e vale só
+a troca na hora.
 - Texto livre no WhatsApp só entra na janela de 24 h. Sem `insideWindow: true`, o canal recusa
   na hora com `outsideWindow: true` e `status: 422`, sem chamar a Twilio, e quem chama manda o
   modelo.

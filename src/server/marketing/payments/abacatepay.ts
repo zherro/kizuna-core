@@ -103,6 +103,20 @@ function mapStatus(status: string | undefined): WebhookEvent['status'] | null {
   }
 }
 
+/** Eventos do PIX transparente que trazem o dinheiro de volta (ou ameaçam trazer). */
+const CHARGEBACK_EVENTS: Record<string, 'refunded' | 'disputed'> = {
+  'transparent.refunded': 'refunded',
+  'transparent.disputed': 'disputed',
+  'transparent.lost': 'disputed',
+};
+
+type PixStatus = { id?: string; status?: string; amount?: number | null; paidAmount?: number | null };
+
+/** GET /transparents/check — status do PIX na AbacatePay (lança se a API falhar). */
+function fetchPixStatus(cfg: Config, externalId: string): Promise<PixStatus> {
+  return api<PixStatus>(cfg, `/transparents/check?id=${encodeURIComponent(externalId)}`);
+}
+
 // Limites conservadores: a doc da v2 não documenta o tamanho de externalId/metadata e diverge sobre
 // a descrição (140 na página de PIX × 500 na especificação); emoji é recusado.
 const MAX_EXTERNAL_ID = 64;
@@ -198,6 +212,9 @@ export const abacatePayProvider: PaymentProvider = {
     const raw = await request.text();
 
     // 1) Origem: o secret vem no header X-Webhook-Secret e no query param webhookSecret.
+    // A query fica: o cadastro da AbacatePay entrega o secret como `?webhookSecret=` (DEPLOY-DOKPLOY.md,
+    // tabela de webhooks). O app nunca loga `request.url` desta rota; o log de acesso do proxy
+    // (Traefik) não deve guardar query string. A integridade não depende do secret: HMAC abaixo.
     const received =
       request.headers.get('x-webhook-secret') ?? new URL(request.url).searchParams.get('webhookSecret') ?? '';
     if (!safeEqual(received, cfg.webhookSecret)) return null;
@@ -220,26 +237,55 @@ export const abacatePayProvider: PaymentProvider = {
     // Evento do Modo Teste não pode liquidar nada numa chave de produção.
     if (isProdKey(cfg) && payload.devMode === true) return null;
 
-    // Só o pagamento do PIX transparente interessa. Estorno/disputa (transparent.refunded,
-    // .disputed, .lost) NÃO debitam o saldo aqui — ficam para o admin (ver relatório/README).
-    // Não há evento de expiração: isso vem de `checkStatus`.
-    if (payload.event !== 'transparent.completed') return null;
     const t = payload.data?.transparent;
+
+    // Estorno (inclusive MED) e contestação: o dinheiro voltou ou pode voltar. Não mexem em saldo
+    // nem em status aqui; viram `refunded`/`disputed` para avisar quem responde pelo repasse.
+    // Não pergunta à API: o evento não credita nada, e o secret + HMAC já provam a origem. Quem
+    // recebe só registra se a cobrança for nossa (id conhecido) e uma vez por tipo.
+    const chargeback = CHARGEBACK_EVENTS[payload.event ?? ''];
+    if (chargeback) {
+      if (!t?.id || typeof t.id !== 'string') return null;
+      const value = typeof t.paidAmount === 'number' ? t.paidAmount : t.amount;
+      return {
+        externalId: t.id,
+        status: chargeback,
+        ...(typeof value === 'number' && Number.isInteger(value) ? { amountCents: value } : {}),
+      };
+    }
+
+    // Pagamento do PIX transparente. Não há evento de expiração: isso vem de `checkStatus`.
+    if (payload.event !== 'transparent.completed') return null;
     if (!t?.id || t.status !== 'PAID') return null;
-    const amount = typeof t.paidAmount === 'number' ? t.paidAmount : t.amount;
-    if (typeof amount !== 'number' || !Number.isInteger(amount)) return null;
+    const bodyAmount = typeof t.paidAmount === 'number' ? t.paidAmount : t.amount;
+    if (typeof bodyAmount !== 'number' || !Number.isInteger(bodyAmount)) return null;
+
+    // 3) Confirmação no provedor: secret na query pode vazar (log de proxy) e a chave do HMAC é
+    // pública, então o corpo sozinho não prova que pagou. Pergunta à API (`/transparents/check`,
+    // a mesma do `checkStatus`) com a NOSSA chave. Se a consulta falhar, a exceção sobe: o handler
+    // responde não-2xx e a AbacatePay reentrega — nunca marca pago sem a confirmação.
+    const confirmed = await fetchPixStatus(cfg, t.id);
+    if (confirmed.id && confirmed.id !== t.id) return null;
+    if (mapStatus(confirmed.status) !== 'paid') return null;
+    // Valor: o da API quando vier (mais confiável que o corpo); senão o do corpo, que o settle confere.
+    const apiAmount = typeof confirmed.paidAmount === 'number' ? confirmed.paidAmount : confirmed.amount;
+    const amount = typeof apiAmount === 'number' && Number.isInteger(apiAmount) ? apiAmount : bodyAmount;
     return { externalId: t.id, status: 'paid', amountCents: amount };
   },
 
   /** Consulta o status (GET /transparents/check) — cobre a expiração, que não tem webhook. */
   async checkStatus(externalId: string): Promise<WebhookEvent | null> {
     const cfg = requireConfig();
-    const data = await api<{ id: string; status: string }>(
-      cfg,
-      `/transparents/check?id=${encodeURIComponent(externalId)}`,
-    );
+    const data = await fetchPixStatus(cfg, externalId);
+    if (data.id && data.id !== externalId) return null;
     const status = mapStatus(data.status);
-    // Sem valor na resposta: o settle credita o valor da própria intent (a cobrança foi criada com ele).
-    return status ? { externalId, status } : null;
+    if (!status) return null;
+    if (status !== 'paid') return { externalId, status };
+    // Pago: o valor vai junto para quem liquida conferir (`settlePayment`, `fn_contratacao_marcar_paga`,
+    // `fn_aluguel_sinal_pago`). Sem valor na resposta não dá para conferir: não conclui por aqui —
+    // o webhook (que traz o valor) conclui.
+    const amount = typeof data.paidAmount === 'number' ? data.paidAmount : data.amount;
+    if (typeof amount !== 'number' || !Number.isInteger(amount)) return null;
+    return { externalId, status, amountCents: amount };
   },
 };

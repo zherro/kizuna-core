@@ -2,8 +2,9 @@
 // soft-theme: bottom sheet via var(--ui-*) (globals.css) — classic/soft via data-ui-style
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { cn } from '../../../../lib/utils';
+import { CloseButton } from '../../ui/close-button';
 
 type ModalPanelProps = {
   open: boolean;
@@ -83,9 +84,22 @@ export function ModalPanel({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose, dismissible]);
 
-  if (!open) return null;
+  // Página atrás não rola enquanto o painel está aberto (a roda do mouse fica no painel).
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
 
-  return (
+  if (!open || typeof document === 'undefined') return null;
+
+  // Portal no <body>: quem chama pode estar dentro de um ancestral `sticky`/`transform` (ex.: cartão
+  // lateral do anúncio), que prende o `fixed`/`z-50` num contexto de empilhamento — aí o resto da
+  // página e o cabeçalho do site pintam por cima do painel.
+  return createPortal(
     <div
       ref={overlayRef}
       onClick={(event) => {
@@ -134,14 +148,7 @@ export function ModalPanel({
                 <p className="mt-1 text-sm text-muted-foreground">{description}</p>
               ) : null}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Fechar"
-              className="-m-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <CloseButton onClick={onClose} className="-my-1.5 -mr-1.5" />
           </div>
         ) : null}
 
@@ -159,6 +166,7 @@ export function ModalPanel({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

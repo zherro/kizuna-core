@@ -1,4 +1,5 @@
 import { classifyDevice } from '../../shared/analytics/device';
+import { maskSecretPath } from '../../shared/analytics/path-mask';
 import { CITY_COOKIE, isRoutableSlug } from '../../shared/city-routing/city-slug';
 import { postBeacon } from './beacon';
 import { getSessionUtm, utmBodyFields } from './utm-session';
@@ -10,16 +11,22 @@ export const PAGE_VIEW_URL = '/api/analytics/page-view';
 export const PAGE_VIEW_EXCLUDE = ['/painel', '/api'] as const;
 export const PAGE_VIEW_MAX_PATH = 200;
 
-/** Só o caminho: sem query (pode ter token/e-mail) e sem hash; sem barra final; no máx. 200. */
+/**
+ * Só o caminho: sem query (pode ter token/e-mail) e sem hash; sem barra final; trechos secretos
+ * (código de convite, token, UUID) trocados por marcador (`maskSecretPath`); no máx. 200.
+ */
 export function normalizePagePath(raw: string): string | null {
   let p = (raw || '').split(/[?#]/, 1)[0]!.trim();
   if (!p.startsWith('/')) return null;
   p = p.replace(/\/{2,}/g, '/');
   if (p.length > 1) p = p.replace(/\/+$/, '');
-  return p.slice(0, PAGE_VIEW_MAX_PATH) || null;
+  return maskSecretPath(p).slice(0, PAGE_VIEW_MAX_PATH) || null;
 }
 
-export function isExcludedPath(path: string, exclude: readonly string[] = PAGE_VIEW_EXCLUDE): boolean {
+export function isExcludedPath(
+  path: string,
+  exclude: readonly string[] = PAGE_VIEW_EXCLUDE
+): boolean {
   return exclude.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
@@ -70,7 +77,10 @@ function markSent(key: string) {
  * Envia a visita de `rawPath` (uma por caminho por visitante-dia: o banco tem UNIQUE e a sessão
  * evita o beacon repetido). Robô, painel e API não enviam. Devolve se enviou.
  */
-export function sendPageView(rawPath: string, opts: { exclude?: readonly string[]; url?: string } = {}): boolean {
+export function sendPageView(
+  rawPath: string,
+  opts: { exclude?: readonly string[]; url?: string } = {}
+): boolean {
   if (typeof window === 'undefined' || isAutomated()) return false;
   const path = normalizePagePath(rawPath);
   if (!path || isExcludedPath(path, opts.exclude ?? PAGE_VIEW_EXCLUDE)) return false;
@@ -102,7 +112,8 @@ export function whenIdle(fn: () => void): () => void {
   };
   const schedule = () => {
     if (cancelled) return;
-    if (typeof window.requestIdleCallback === 'function') idleId = window.requestIdleCallback(go, { timeout: 4000 });
+    if (typeof window.requestIdleCallback === 'function')
+      idleId = window.requestIdleCallback(go, { timeout: 4000 });
     else timer = setTimeout(go, 1500);
   };
   if (document.readyState === 'complete') schedule();
@@ -110,7 +121,8 @@ export function whenIdle(fn: () => void): () => void {
   return () => {
     cancelled = true;
     window.removeEventListener('load', schedule);
-    if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+    if (idleId !== undefined && typeof window.cancelIdleCallback === 'function')
+      window.cancelIdleCallback(idleId);
     if (timer !== undefined) clearTimeout(timer);
   };
 }

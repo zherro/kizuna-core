@@ -16,6 +16,20 @@ export {
 } from './auth';
 
 export {
+  VER_COMO_COOKIE_ROOT,
+  VER_COMO_TTL,
+  VER_COMO_ALLOWLIST,
+  ehImpersonada,
+  verComoBloqueia,
+  mensagemSoLeitura,
+} from './ver-como';
+export {
+  createVerComoInicioHandler,
+  createVerComoSairHandler,
+  restaurarRoot,
+} from './ver-como-handlers';
+
+export {
   createLoginHandler,
   createRegisterHandler,
   createLogoutHandler,
@@ -54,9 +68,18 @@ export {
   twilioWhatsAppChannel,
   twilioSmsChannel,
   TWILIO_ENV,
+  type TwilioChannel,
   type TwilioChannelOptions,
+  type TwilioStatusResult,
   type TwilioTransport,
 } from './channel/twilio';
+export {
+  ERROS_DESTINATARIO,
+  memoryAddressBook,
+  outraFormaBr,
+  twilioSignatureOk,
+  type WhatsAppAddressBook,
+} from './channel/whatsapp-endereco';
 export type {
   PhoneChannel,
   ChannelCapability,
@@ -131,7 +154,14 @@ export {
   type FileContentSize,
 } from './storage-service';
 export { handleSearchChat } from './search';
-export { apiError } from './api-error';
+export {
+  apiError,
+  exposeErrorDetails,
+  isAppRaisedPgError,
+  publicPgError,
+  GENERIC_PG_ERROR_MESSAGE,
+  type PublicPgError,
+} from './api-error';
 export { isCaptchaEnabled, verifyCaptcha, type VerifyCaptchaResult } from './captcha';
 // `sendEmail` / `EmailTemplate` are NOT re-exported here on purpose — import them from
 // `@kizuna/core/server/email` so a project that doesn't send email never pulls `nodemailer`.

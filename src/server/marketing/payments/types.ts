@@ -41,8 +41,21 @@ export type CheckoutResult = {
 export type WebhookEvent = {
   /** Mesmo `external_id` devolvido no checkout. */
   externalId: string;
-  status: 'paid' | 'failed' | 'expired';
+  /**
+   * `paid`/`failed`/`expired` mudam a intent. `refunded` (estorno, inclusive MED) e `disputed`
+   * (contestação aberta ou perdida) chegam DEPOIS do pago: não mexem na intent nem no saldo aqui —
+   * vão para quem responde pelo dinheiro (`onPaymentIssue` do handler / o app).
+   */
+  status: 'paid' | 'failed' | 'expired' | 'refunded' | 'disputed';
   /** Valor confirmado pelo provedor; se vier, precisa bater com o da intent. */
+  amountCents?: number;
+};
+
+/** Ocorrência de um pagamento que pede gente olhando (o dinheiro voltou ou não bate). */
+export type PaymentIssue = {
+  provider: string;
+  externalId: string;
+  kind: 'refunded' | 'disputed' | 'amount_mismatch';
   amountCents?: number;
 };
 

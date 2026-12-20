@@ -1,9 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { optimizeImageWithThumbnail, presetForPurpose } from './image';
+import {
+  IMAGE_TOO_LARGE_MESSAGE,
+  IMAGE_UNREADABLE_MESSAGE,
+  isOptimizableImage,
+  optimizeImageWithThumbnail,
+  presetForPurpose,
+  stripImageMetadata,
+} from './image';
 import { projectThumbPreset } from './image/config';
 import { isThumbMarkMissing, thumbMark, withoutThumbMark } from './image/mark';
 import { readImageDimensions } from './image-dimensions';
+import { verifySession } from './auth';
 import { pgrstTable } from './postrest/conn';
+import { publicPgError } from './api-error';
 
 export type StorageFileRecord = {
   id: string;
@@ -32,7 +41,13 @@ export function fileContentSizeFromRequest(request: Request): FileContentSize {
 }
 
 /** Só estes tipos abrem `inline`: imagens raster, que o navegador nunca executa. */
-const INLINE_SAFE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
+const INLINE_SAFE_MIME = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
 
 /** Tipos que o navegador executa na nossa origem (HTML, SVG, XML, JS): recusados no upload. */
 const BLOCKED_UPLOAD_MIME = new Set([
@@ -49,7 +64,9 @@ const BLOCKED_UPLOAD_EXT = /\.(html?|xht(ml)?|svgz?|xml|m?js)$/i;
 
 /** Upload de arquivo que viraria XSS armazenado se servido pelo nosso domínio. */
 export function isBlockedUpload(mimeType: string | null, fileName: string): boolean {
-  return (mimeType !== null && BLOCKED_UPLOAD_MIME.has(mimeType)) || BLOCKED_UPLOAD_EXT.test(fileName);
+  return (
+    (mimeType !== null && BLOCKED_UPLOAD_MIME.has(mimeType)) || BLOCKED_UPLOAD_EXT.test(fileName)
+  );
 }
 
 /**
@@ -64,7 +81,8 @@ export function storageContentHeaders(mimeType: string, fileName: string): Recor
   return {
     'Content-Type': INLINE_SAFE_MIME.has(mime) ? mime : mime || 'application/octet-stream',
     'Content-Disposition': `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-    'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+    'Content-Security-Policy':
+      "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
     'X-Content-Type-Options': 'nosniff',
   };
 }
@@ -116,6 +134,8 @@ const ALLOWED_PURPOSES = new Set([
   'other',
 ]);
 const IMAGE_MIME_PREFIX = 'image/';
+/** Finalidades que são sempre foto: o arquivo tem de passar pelo sharp, seja qual for o MIME. */
+const IMAGE_PURPOSES = new Set(['ad_image', 'service_image', 'avatar', 'banner']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type PgErrorPayload = {
@@ -171,12 +191,13 @@ function makeStoragePath(purpose: string, originalName: string) {
   return `${purpose}/${year}/${month}/${randomUUID()}-${safeName}`;
 }
 
-function parsePgErrorMessage(payload: unknown, fallback: string) {
-  const pg = (payload as PgErrorPayload | null) ?? null;
-  const base = pg?.message?.trim() || fallback;
-  const details = pg?.details?.trim() || pg?.hint?.trim() || pg?.error?.trim() || '';
-  if (!details) return base;
-  return `${base} (${details})`;
+/**
+ * Mensagem que pode chegar à pessoa: só a de erro levantado pelo app (`publicPgError`); o texto cru
+ * do PostgREST (tabela, coluna, valores em `details`) vai só para o log do servidor.
+ */
+export function parsePgErrorMessage(payload: unknown, fallback: string) {
+  return publicPgError(payload as PgErrorPayload | null, fallback, '[storage] erro do PostgREST')
+    .message;
 }
 
 function mapFileRecord(input: Record<string, unknown>): StorageFileRecord {
@@ -195,6 +216,24 @@ function mapFileRecord(input: Record<string, unknown>): StorageFileRecord {
     active: Boolean(input.active ?? true),
     createdAt: input.created_at ? String(input.created_at) : null,
     updatedAt: input.updated_at ? String(input.updated_at) : null,
+  };
+}
+
+/**
+ * Quem está listando, lido do JWT da sessão (o mesmo que o PostgREST confere com o segredo: um token
+ * adulterado é recusado lá). `null` = token ilegível.
+ */
+function listingIdentity(authHeader: string): { userId: string | null; isRoot: boolean } {
+  const token = String(authHeader ?? '')
+    .replace(/^Bearer\s+/i, '')
+    .trim();
+  const session = token ? verifySession(token) : null;
+  return {
+    userId:
+      typeof session?.user_id === 'string' && UUID_RE.test(session.user_id)
+        ? session.user_id
+        : null,
+    isRoot: session?.is_root === true,
   };
 }
 
@@ -220,6 +259,18 @@ async function listFilesPostgres(args: {
 
     if (ids.length > 0) {
       query.set('id', `in.(${ids.join(',')})`);
+    }
+  }
+
+  // Listagem "aberta" (sem ids — por finalidade, por exemplo) só devolve os arquivos da própria
+  // pessoa, salvo root: antes qualquer logado listava anexos de chamado/demanda de todo mundo (B-06).
+  // Com ids, quem decide é a RLS de `files` (0060): os próprios, os públicos e os anexos de demanda
+  // ou chamado que a pessoa já pode ver — é o caso do moderador abrindo os anexos de uma demanda.
+  if (!query.has('id')) {
+    const who = listingIdentity(args.authHeader);
+    if (!who.isRoot) {
+      if (!who.userId) return [];
+      query.set('uid', `eq.${who.userId}`);
     }
   }
 
@@ -281,17 +332,35 @@ async function uploadSingleFilePostgres(args: {
   let optimizedAt: string | null = null;
 
   // Imagem: sharp no próprio servidor (redimensiona por `purpose`, converte para WebP) + miniatura.
-  // `optimizeImages` vem do formulário (o cliente pode mandar `false`): só o GIF (animado, o sharp
-  // acharia só o 1º quadro) fica de fora. Toda outra imagem passa SEMPRE pelo sharp e ganha a
-  // miniatura do preset do projeto (`images.thumbPreset`) — é o que mantém os cards leves.
-  if (mimeType && mimeType.startsWith(IMAGE_MIME_PREFIX) && (args.input.optimizeImages || mimeType !== 'image/gif')) {
-    const optimized = await optimizeImageWithThumbnail(
-      originalBuffer,
-      mimeType,
-      presetForPurpose(purpose),
-      projectThumbPreset
-    );
-    if (optimized.image.optimized) {
+  // Toda imagem (MIME `image/*` ou finalidade de foto) TEM de sair regravada pelo sharp, que não
+  // copia metadados — é o que tira o GPS do EXIF antes de a foto ficar pública. O que o sharp não
+  // lê (HEIC sem decodificador, TIFF, BMP, arquivo corrompido ou MIME falso) é recusado: nunca
+  // grava o original. `optimizeImages=false` (vem do cliente) só poupa o GIF de virar WebP de um
+  // quadro; ele ainda é regravado sem metadados.
+  const isImageUpload =
+    (!!mimeType && mimeType.startsWith(IMAGE_MIME_PREFIX)) || IMAGE_PURPOSES.has(purpose);
+  if (isImageUpload) {
+    if (!isOptimizableImage(mimeType)) {
+      throw new Error(IMAGE_UNREADABLE_MESSAGE);
+    }
+    if (!args.input.optimizeImages && mimeType === 'image/gif') {
+      const cleaned = await stripImageMetadata(originalBuffer, mimeType);
+      if (!cleaned) throw new Error(IMAGE_UNREADABLE_MESSAGE);
+      finalBuffer = cleaned.buffer;
+      finalMime = cleaned.mimeType;
+      if (cleaned.width && cleaned.height) {
+        dimensions = { width: cleaned.width, height: cleaned.height };
+      }
+    } else {
+      const optimized = await optimizeImageWithThumbnail(
+        originalBuffer,
+        mimeType,
+        presetForPurpose(purpose),
+        projectThumbPreset
+      );
+      if (!optimized.image.optimized) {
+        throw new Error(optimized.image.tooLarge ? IMAGE_TOO_LARGE_MESSAGE : IMAGE_UNREADABLE_MESSAGE);
+      }
       finalBuffer = optimized.image.buffer;
       finalMime = optimized.image.mimeType;
       finalName = file.name.replace(/\.[^.]+$/, '') + '.webp';
@@ -299,21 +368,21 @@ async function uploadSingleFilePostgres(args: {
       if (optimized.image.width && optimized.image.height) {
         dimensions = { width: optimized.image.width, height: optimized.image.height };
       }
-    }
-    if (optimized.thumb) {
-      thumb = {
-        buffer: optimized.thumb.buffer,
-        width: optimized.thumb.width,
-        height: optimized.thumb.height,
-      };
+      if (optimized.thumb) {
+        thumb = {
+          buffer: optimized.thumb.buffer,
+          width: optimized.thumb.width,
+          height: optimized.thumb.height,
+        };
+      }
     }
   }
 
   const storagePath = makeStoragePath(purpose, finalName);
 
-  // Sem otimização, as dimensões vêm do cabeçalho do arquivo original.
-  if (!dimensions && mimeType && mimeType.startsWith(IMAGE_MIME_PREFIX)) {
-    dimensions = readImageDimensions(originalBuffer, mimeType);
+  // Sem dimensões do sharp, vêm do cabeçalho do arquivo gravado.
+  if (!dimensions && finalMime && finalMime.startsWith(IMAGE_MIME_PREFIX)) {
+    dimensions = readImageDimensions(finalBuffer, finalMime);
   }
 
   const payload = {

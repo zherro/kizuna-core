@@ -10,7 +10,10 @@ import {
 } from './page-view';
 import { __resetUtmMemo, getSessionUtm, UTM_STORAGE_KEY } from './utm-session';
 
-const BROWSER = { webdriver: false, userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126 Mobile Safari/537.36' };
+const BROWSER = {
+  webdriver: false,
+  userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126 Mobile Safari/537.36',
+};
 const beacon = vi.fn();
 const fetchMock = vi.fn();
 
@@ -42,7 +45,18 @@ describe('normalizePagePath / isExcludedPath', () => {
     expect(normalizePagePath('//busca//')).toBe('/busca');
     expect(normalizePagePath('/')).toBe('/');
     expect(normalizePagePath('sem-barra')).toBeNull();
-    expect(normalizePagePath(`/${'a'.repeat(300)}`)).toHaveLength(200);
+    // 'x' (não hex): 300 'a' seria um token hex e viraria `/:token`
+    expect(normalizePagePath(`/${'x'.repeat(300)}`)).toHaveLength(200);
+  });
+
+  it('código do convite não sai do navegador: /convite/:codigo', () => {
+    expect(normalizePagePath('/convite/aB3-_xYz0123456789abcdef?utm_source=ig')).toBe(
+      '/convite/:codigo'
+    );
+    expect(normalizePagePath('/convite/abc/')).toBe('/convite/:codigo');
+    expect(normalizePagePath('/anuncios/encanador-centro-cuiaba-mt')).toBe(
+      '/anuncios/encanador-centro-cuiaba-mt'
+    );
   });
 
   it('painel e api ficam de fora (prefixo de segmento inteiro)', () => {
@@ -93,7 +107,11 @@ describe('sendPageView', () => {
     expect(sendPageView('/hoje')).toBe(true);
     expect(sendPageView('/hoje/')).toBe(false);
     expect(sendPageView('/painel/metricas')).toBe(false);
-    vi.stubGlobal('navigator', { webdriver: false, userAgent: 'Googlebot/2.1', sendBeacon: beacon });
+    vi.stubGlobal('navigator', {
+      webdriver: false,
+      userAgent: 'Googlebot/2.1',
+      sendBeacon: beacon,
+    });
     expect(sendPageView('/mapa')).toBe(false);
     expect(beacon).toHaveBeenCalledTimes(1);
   });

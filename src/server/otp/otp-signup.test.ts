@@ -90,3 +90,35 @@ describe('otp: mensagens para quem lê no celular', () => {
     expect((await res.json()).message).toBe('Espere 2 minutos para pedir outro código.');
   });
 });
+
+describe('otp: skipCaptcha (rota que já conferiu o captcha antes)', () => {
+  function reqIp(body: unknown): Request {
+    return new Request('http://x/api/auth/otp/request', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.77' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubEnv('TURNSTILE_SECRET_KEY', 'segredo');
+    vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', 'site');
+    vi.stubEnv('AUTH_CAPTCHA_ENABLED', 'true');
+  });
+
+  it('sem a opção, captcha ligado e sem token → 400', async () => {
+    const rpc = vi.fn(async () => Response.json('id'));
+    const res = await createOtpRequestHandler(rpc, { config })(reqIp({ phone: '(65) 99999-0020' }));
+    expect(res.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('com skipCaptcha, não confere de novo (o token do Turnstile vale uma vez só)', async () => {
+    const rpc = vi.fn(async () => Response.json('id'));
+    const res = await createOtpRequestHandler(rpc, { config, skipCaptcha: true })(
+      reqIp({ phone: '(65) 99999-0021' })
+    );
+    expect(res.status).toBe(200);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});

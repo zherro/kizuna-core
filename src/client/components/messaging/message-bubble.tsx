@@ -1,4 +1,5 @@
 'use client';
+import { useState, type KeyboardEvent } from 'react';
 import { Check, CheckCheck, Clock, TriangleAlert } from 'lucide-react';
 import type { ChatMessage } from '../../../types';
 import { cn } from '../../../lib/utils';
@@ -14,19 +15,37 @@ export function MessageBubble({
   message,
   me,
   onRetry,
+  onReport,
 }: {
   message: ChatMessage;
   me: string;
   onRetry: (clientToken?: string) => void;
+  /** Se vier, tocar numa mensagem recebida mostra "Denunciar mensagem". */
+  onReport?: (message: ChatMessage) => void;
 }) {
+  const [showReport, setShowReport] = useState(false);
   const mine =
     message.senderId === me || (message.senderId === null && message.direction === 'outbound');
   const failed = message.status === 'failed';
+  // Aviso do sistema (inclusive mensagem já retirada pela equipe) não se denuncia.
+  const reportable = !!onReport && !mine && message.messageType !== 'system';
 
   return (
     <div className={cn('flex', mine ? 'justify-end' : 'justify-start')}>
       <div className={cn('flex max-w-[85%] flex-col', mine ? 'items-end' : 'items-start')}>
         <div
+          {...(reportable && {
+            role: 'button',
+            tabIndex: 0,
+            'aria-expanded': showReport,
+            onClick: () => setShowReport((v) => !v),
+            onKeyDown: (e: KeyboardEvent) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setShowReport((v) => !v);
+              }
+            },
+          })}
           className={cn(
             'rounded-2xl px-3.5 py-2 text-[0.9375rem] leading-snug shadow-sm',
             mine
@@ -61,6 +80,18 @@ export function MessageBubble({
           </span>
         </div>
         <MessageSourceBadge source={message.source} />
+        {reportable && showReport && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowReport(false);
+              onReport(message);
+            }}
+            className="min-h-11 px-1 text-[13px] font-semibold text-destructive underline"
+          >
+            Denunciar mensagem
+          </button>
+        )}
         {failed && (
           <button
             type="button"

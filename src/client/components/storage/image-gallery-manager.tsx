@@ -50,15 +50,8 @@ export type ImageGalleryManagerProps = {
 };
 
 const DEFAULT_MAX_IMAGES = 3;
-const ACCEPTED_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'gif', 'png', 'heic', 'heif', 'webp']);
-const ACCEPTED_IMAGE_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/gif',
-  'image/heic',
-  'image/heif',
-  'image/webp',
-]);
+const ACCEPTED_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'gif', 'png', 'webp']);
+const ACCEPTED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 
 function isAcceptedFile(file: File, extensions: Set<string>, mimeTypes: Set<string>) {
   const fileName = String(file.name ?? '')
@@ -90,7 +83,7 @@ function formatBytes(value: number) {
 export function ImageGalleryManager({
   referenceId,
   initialImageIds,
-  accept = '.jpg,.jpeg,.gif,.png,.heic,.heif,.webp,image/jpeg,image/png,image/gif,image/heic,image/heif,image/webp',
+  accept = '.jpg,.jpeg,.gif,.png,.webp,image/jpeg,image/png,image/gif,image/webp',
   purpose = 'image',
   maxFileSizeMb = 5,
   acceptedExtensions,
@@ -318,7 +311,7 @@ export function ImageGalleryManager({
         <CardHeader>
           <CardDescription>
             {description ??
-              `Até ${maxFiles} fotos nos formatos JPG, GIF, PNG, HEIC ou WEBP. (Tamanho máximo de ${maxFileSizeMb} MB por arquivo)`}
+              `Até ${maxFiles} fotos nos formatos JPG, GIF, PNG ou WEBP. (Tamanho máximo de ${maxFileSizeMb} MB por arquivo)`}
           </CardDescription>
         </CardHeader>
       )}

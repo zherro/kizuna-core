@@ -6,6 +6,7 @@ import { Gavel } from 'lucide-react';
 import { useWizardState } from './use-wizard-state';
 import { WizardShell } from './wizard-shell';
 import { WizardScrollShell } from './wizard-scroll-shell';
+import type { WizardRailStep } from './wizard-rail';
 import { WizardLayoutToggle } from './wizard-layout-toggle';
 import { WizardHeaderPortal } from './wizard-header-portal';
 import { useWizardConversation } from './use-wizard-conversation';
@@ -320,7 +321,10 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
   // Em desenvolvimento dá pra pular para qualquer passo (rail e seletor), sem responder os anteriores.
   const devJump = process.env.NODE_ENV !== 'production';
   const progress = totalSteps > 1 ? Math.round((currentIndex / (totalSteps - 1)) * 100) : 100;
-  const railSteps = steps.map((s) => ({ label: s.label }));
+  // ✓ do rail/seletor: pelo `isComplete` do passo quando existe; sem ele, pela posição.
+  const railSteps: WizardRailStep[] = steps.map((s) =>
+    s.isComplete ? { label: s.label, complete: s.isComplete(ctx) } : { label: s.label }
+  );
   // Pelo modo de ENTRADA: um cadastro novo vira `edit` quando a linha nasce (no meio do
   // preenchimento) e o botão trocava de "Continuar" para "Salvar e continuar" — parecia outra tela.
   const continueLabel = modeProp === 'edit' ? 'Salvar e continuar' : 'Continuar';
@@ -472,6 +476,7 @@ export function Wizard<S extends Record<string, unknown> = Record<string, unknow
     effectiveLayout === 'scroll' ? (
       <WizardScrollShell
         steps={steps}
+        railSteps={railSteps}
         currentIndex={currentIndex}
         state={ctx.state}
         canContinue={canContinue}

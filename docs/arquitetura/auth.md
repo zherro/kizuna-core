@@ -46,6 +46,10 @@ Client side: `AuthProvider` (wraps the app, takes `initialUser` from `getSession
 no state wiring; a project either extends them or writes its own page calling
 `POST /api/auth/login` + `useAuth().setUser(data.user)`.
 
+App que guarda dados da pessoa no aparelho (IndexedDB, caches) registra
+`registrarAoSair({ podeSair, limpar })` de `@kizuna/core/client/lib/ao-sair`: `logout()` pergunta a
+`podeSair` (pode segurar a saída) e chama `limpar` depois que a sessão acabou; excluir a conta só limpa.
+
 ## Recuperar senha
 
 `@kizuna/core/server/password-reset` → `createForgotPasswordHandler(pgrstRpc, opts?)` e
@@ -161,7 +165,7 @@ boundary is still RLS + `fun_auth_has_perm`, and the panel layout re-verifies ex
 ### Revogação de sessão e permissões na hora
 
 A sessão é um JWT de 7 dias: sozinho, ele não "sabe" que a conta foi excluída ou bloqueada, nem que
-as permissões mudaram. Com `POSTGREST_SERVICE_TOKEN` configurado, o `createKizunaProxy` consulta
+as permissões mudaram. Com acesso de serviço (`PGRST_JWT_SECRET`), o `createKizunaProxy` consulta
 `auth.fn_auth__session_status(user)` (`sql/0122`, só `service_role`; banco sem a 0122 cai na
 leitura antiga de `auth.users`) e decide (`src/server/account/session-revocation.ts`):
 
@@ -217,13 +221,12 @@ só restringe — `allowed = true` ou sem linha deixa valer o que os papéis dã
 GRANTs mínimos — nenhuma função). O servidor usa o JWT `{ "role": "service_role" }` para o que a
 sessão do usuário não pode fazer: excluir conta, abrir ticket do sistema, checar revogação.
 
-```bash
-node kizuna-core/cli token service
-```
-
-Cole o resultado em `POSTGREST_SERVICE_TOKEN` no `.env`. **Só servidor** — nunca numa variável
-`NEXT_PUBLIC_*`. No código: `serviceTable` / `serviceRpc` / `serviceDb` de `@kizuna/core/server`
-(lançam `ServiceUnavailableError` sem o token). Plugins concedem as próprias tabelas ao papel
+O app assina esse token sozinho com `PGRST_JWT_SECRET`, com validade de 5 minutos, e o troca
+antes de vencer. Não é preciso configurar nada. Um `POSTGREST_SERVICE_TOKEN` fixo no `.env` ainda
+vale e tem prioridade (`kizuna token service` gera um, sem expiração): remova a variável para usar
+o token curto. O token fixo antigo só deixa de ser aceito quando o `PGRST_JWT_SECRET` é trocado.
+No código: `serviceTable` / `serviceRpc` / `serviceDb` de `@kizuna/core/server`
+(lançam `ServiceUnavailableError` sem o segredo). Plugins concedem as próprias tabelas ao papel
 (ex.: `plugins/services/0007_*`, `plugins/notifications/0003_*`, `plugins/tickets/0001_*`).
 
 ## Excluir conta
@@ -254,3 +257,17 @@ Cole o resultado em `POSTGREST_SERVICE_TOKEN` no `.env`. **Só servidor** — nu
   `permResource` configured in nav is implicitly visible to any authenticated user (fail-open by
   design) — never rely on a hidden nav item as real protection. Real enforcement is always RLS +
   `fun_auth_has_perm`.
+
+## Ver como usuário (impersonação só leitura)
+
+Root pode abrir o painel como outra conta, só para leitura, por 30 minutos (sem renovação). O
+`session` do alvo leva `impersonado_por`, `impersonado_por_nome` e `impersonacao_log_id`; o JWT
+do root fica guardado em `session_root` (httpOnly, lax, `secure` em produção). O proxy bloqueia
+escrita (tudo fora de GET/HEAD/OPTIONS) com "Modo só leitura: você está vendo como <nome>. Nada
+foi salvo.", exceto `POST /api/admin/ver-como/sair` e `POST /api/auth/logout`. Proibido: alvo
+root, inativo, o próprio root ou iniciar de dentro de outra visão. Handlers
+`createVerComoInicioHandler` / `createVerComoSairHandler` (`@kizuna/core/server`), faixa
+`VerComoFaixa` (`client/components/ver-como-faixa`). Migração `0123_ver_como_usuario.sql`: tabela
+`auth.impersonacao_log` e RPCs `auth.fn_auth__ver_como_inicio(root, alvo, ip, ua)`,
+`auth.fn_auth__ver_como_fim(log_id, motivo)` (só `service_role`); `fn_auth__session_status`
+passou a aceitar `p_touch` (leitura sem atualizar último acesso).

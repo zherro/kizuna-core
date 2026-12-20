@@ -12,9 +12,9 @@ import {
   Droplets,
   Moon,
   Sun,
-  X,
   type LucideIcon,
 } from 'lucide-react';
+import { CloseButton } from '../ui/close-button';
 import { cn } from '../../../lib/utils';
 import { useUserLocation } from '../../hooks/use-user-location';
 import { useViewingCity } from '../viewing-city';
@@ -200,14 +200,7 @@ export function WeatherWidget({
               ariaLabel="Cidade"
               className="font-semibold"
             />
-            <button
-              type="button"
-              onClick={closeModal}
-              aria-label="Fechar"
-              className="rounded-full p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <CloseButton onClick={closeModal} />
           </div>
 
           <div className="mt-4 flex items-center gap-3">

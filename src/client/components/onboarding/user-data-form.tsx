@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Yup from 'yup';
 import { useAuth } from '@kizuna/core/client/providers/auth-provider';
 import { useForm } from '@kizuna/core/client';
-import { validateDocument } from '../../../lib/validate-doc';
+import { maskCnpj, normalizeCnpj, validateDocument } from '../../../lib/validate-doc';
 import { stripHtml } from '../../../lib/helper/text.helper';
 import { useToast } from '../../hooks/use-toast';
 import { useAccountLevel } from '../account-levels/use-account-level';
@@ -196,22 +196,15 @@ function isStepComplete(values: AccountFormValues, config: UserDataFieldsConfig)
 }
 
 function applyDocumentMask(type: 'cpf' | 'cnpj', value: string): string {
-  const digits = value.replace(/\D/g, '');
+  // CNPJ takes letters (alphanumeric, from July 2026); CPF stays digits-only.
+  if (type === 'cnpj') return maskCnpj(value);
 
-  if (type === 'cpf') {
-    const v = digits.slice(0, 11);
-    return v
-      .replace(/(\d{3})(\d)/, '$1.$2')
-      .replace(/(\d{3})(\d)/, '$1.$2')
-      .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
-  }
-
-  const v = digits.slice(0, 14);
-  return v
-    .replace(/(\d{2})(\d)/, '$1.$2')
+  return value
+    .replace(/\D/g, '')
+    .slice(0, 11)
     .replace(/(\d{3})(\d)/, '$1.$2')
-    .replace(/(\d{3})(\d)/, '$1/$2')
-    .replace(/(\d{4})(\d{1,2})$/, '$1-$2');
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
 }
 
 type StorageFileRecord = { id: string | number };
@@ -360,7 +353,7 @@ export function AccountForm({
 
   // Shared by the validated formik submit (toPayload below) and by the avatar auto-save
   // (saveUserData), which deliberately skips Yup validation — see saveUserData's comment.
-  // `documentNumber` is stored as digits-only — the mask above is display-only. `userId` isn't a
+  // `documentNumber` is stored unmasked (CPF digits; CNPJ letters/digits) — the mask is display-only. `userId` isn't a
   // form field: `mapInput` (resource-user-onboarding.ts) requires it on create, and there's no
   // server-side default for it the way `uid`/`tenant_id`/`created_by` have — the old custom route
   // set it explicitly from the session for the same reason.
@@ -369,7 +362,11 @@ export function AccountForm({
       ...values,
       userId: user?.user_id,
       documentType: documentField.visible ? values.documentType : null,
-      documentNumber: documentField.visible ? values.documentNumber.replace(/\D/g, '') : null,
+      documentNumber: !documentField.visible
+        ? null
+        : values.documentType === 'cnpj'
+          ? normalizeCnpj(values.documentNumber)
+          : values.documentNumber.replace(/\D/g, ''),
       birthDate:
         documentField.visible && birthDateField.visible && values.documentType === 'cpf'
           ? values.birthDate || null

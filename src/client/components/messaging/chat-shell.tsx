@@ -4,7 +4,7 @@ import { useAuth } from '../../providers/auth-provider';
 import { useConversations } from './use-conversations';
 import { ConversationList } from './conversation-list';
 import { ChatWindow } from './chat-window';
-import type { ChatConversationSummary } from '../../../types';
+import type { ChatConversationSummary, ChatMessage } from '../../../types';
 
 function initialActiveUid(): string | null {
   if (typeof window === 'undefined') return null;
@@ -13,10 +13,16 @@ function initialActiveUid(): string | null {
 
 export function ChatShell({
   renderContextBanner,
+  renderHeaderActions,
+  renderComposer,
+  onReportMessage,
   initialItems,
   initialActiveUid: initialActiveUidProp,
 }: {
   renderContextBanner?: (conversation: ChatConversationSummary) => ReactNode;
+  renderHeaderActions?: (conversation: ChatConversationSummary) => ReactNode;
+  renderComposer?: (conversation: ChatConversationSummary, input: ReactNode) => ReactNode;
+  onReportMessage?: (message: ChatMessage) => void;
   /** 1ª página de conversas lida no servidor: a lista abre sem "carregando". */
   initialItems?: ChatConversationSummary[];
   /**
@@ -69,6 +75,9 @@ export function ChatShell({
             me={me}
             onBack={() => setActiveUid(null)}
             renderContextBanner={renderContextBanner}
+            renderHeaderActions={renderHeaderActions}
+            renderComposer={renderComposer}
+            onReportMessage={onReportMessage}
           />
         ) : (
           <div className="hidden h-full items-center justify-center rounded-[var(--ui-radius-card,1rem)] border-[length:var(--ui-border-w-card,1px)] border-border shadow-[shadow:var(--ui-shadow-item,0_0_#0000)] bg-card text-sm text-muted-foreground lg:flex">

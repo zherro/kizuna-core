@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./captcha', () => ({ verifyCaptcha: vi.fn(async () => ({ ok: true })) }));
 vi.mock('./account/report-recreation', () => ({ safeReportAccountRecreation: vi.fn() }));
 
+// O cadastro assina o JWT com purpose=signup (migration 0060 do app recusa o cadastro direto).
+process.env.PGRST_JWT_SECRET ??= 'segredo-de-teste-com-mais-de-32-caracteres';
+
 const { createRegisterHandler } = await import('./auth-handlers');
 
 function post(body: unknown): Request {
@@ -41,6 +44,14 @@ describe('createRegisterHandler — aceite dos termos', () => {
       { p_login: dados.email, p_password: dados.password },
       expect.objectContaining({ schema: 'auth' })
     );
+  });
+
+  it('assina o signup com purpose=signup (o banco recusa o cadastro direto sem ele)', async () => {
+    await createRegisterHandler(rpc)(post({ ...dados, acceptTerms: true }));
+    const call = (rpc as ReturnType<typeof vi.fn>).mock.calls.find((c) => c[0] === 'fun_auth__signup_bootstrap');
+    const bearer = String((call?.[2] as { auth?: string } | undefined)?.auth ?? '');
+    const payload = JSON.parse(Buffer.from(bearer.replace(/^Bearer /, '').split('.')[1], 'base64url').toString());
+    expect(payload).toMatchObject({ role: 'anon', purpose: 'signup' });
   });
 
   it('requireTerms: false — cadastra sem acceptTerms (o app colhe o aceite em outro passo)', async () => {

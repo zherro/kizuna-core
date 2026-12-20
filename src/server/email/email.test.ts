@@ -27,4 +27,19 @@ describe('sendEmail', () => {
       expect.objectContaining({ to: 'a@b.com', subject: 's', text: 't', html: '<p>h</p>' })
     );
   });
+
+  it('falha no envio não loga o e-mail inteiro', async () => {
+    process.env.SMTP_HOST = 'h';
+    process.env.SMTP_USER = 'u';
+    process.env.SMTP_PASS = 'p';
+    sendMail.mockRejectedValue(new Error('550 <fulano.silva@gmail.com>: Recipient rejected'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(
+      sendEmail({ to: 'fulano.silva@gmail.com', template: { subject: 's', text: 't', html: 'h' } })
+    ).rejects.toThrow();
+    const logged = JSON.stringify(spy.mock.calls);
+    expect(logged).not.toContain('fulano.silva@');
+    expect(logged).toContain('fu***@gmail.com');
+    spy.mockRestore();
+  });
 });

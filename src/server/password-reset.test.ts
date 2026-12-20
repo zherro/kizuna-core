@@ -83,6 +83,17 @@ describe('createForgotPasswordHandler', () => {
     expect(last!.status).toBe(429);
   });
 
+  it('limite por IP não é furado trocando o 1º X-Forwarded-For', async () => {
+    const handler = createForgotPasswordHandler(rpcReturning(false));
+    let last: Response | undefined;
+    for (let i = 0; i < 8; i++) {
+      // e-mails diferentes (o limite por e-mail não entra); o 1º salto forjado muda a cada pedido,
+      // o salto do proxy (o último) é sempre o mesmo.
+      last = await handler(req('/x', { email: `v${i}@b.com` }, `66.0.0.${i}, 5.5.5.5`));
+    }
+    expect(last!.status).toBe(429);
+  });
+
   it('falha de SMTP → 503', async () => {
     sendEmail.mockRejectedValue(new Error('smtp down'));
     const res = await createForgotPasswordHandler(rpcReturning(true))(
@@ -96,20 +107,30 @@ describe('createResetPasswordHandler', () => {
   it('token válido → 200 e envia hash do token', async () => {
     const rpc = rpcReturning(true);
     const res = await createResetPasswordHandler(rpc)(
-      req('/api/auth/reset-password', { token: 'abc', password: 'nova123' })
+      req('/api/auth/reset-password', { token: 'abc', password: 'nova1234' })
     );
     expect(res.status).toBe(200);
     const [name, payload] = rpc.mock.calls[0] as unknown as [string, any];
     expect(name).toBe('fun_auth__password_reset_confirm');
     expect(payload.p_token_hash).toBe(createHash('sha256').update('abc').digest('hex'));
-    expect(payload.p_password).toBe('nova123');
+    expect(payload.p_password).toBe('nova1234');
   });
 
   it('token inválido/expirado → 400', async () => {
     const res = await createResetPasswordHandler(rpcReturning(false))(
-      req('/x', { token: 'abc', password: 'nova123' })
+      req('/x', { token: 'abc', password: 'nova1234' })
     );
     expect(res.status).toBe(400);
+  });
+
+  it('senha nova com 7 caracteres → 400 com a mensagem do mínimo 8', async () => {
+    const rpc = rpcReturning(true);
+    const res = await createResetPasswordHandler(rpc)(
+      req('/x', { token: 'abc', password: 'abc1234' })
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toBe('A senha precisa ter pelo menos 8 caracteres.');
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('senha curta → 400 sem chamar o banco', async () => {

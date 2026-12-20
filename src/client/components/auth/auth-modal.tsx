@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { CloseButton } from '../ui/close-button';
 import type { PublicSession } from '../../providers/auth-provider';
 import { LoginForm } from './login-form';
 import { RegisterForm } from './register-form';
@@ -95,14 +95,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess, onA
       className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 px-4 py-6 backdrop-blur-sm"
     >
       <div className="relative w-full max-w-md">
-        <button
-          type="button"
-          aria-label="Fechar"
-          onClick={dismiss}
-          className="absolute right-3 top-3 z-10 rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <X className="h-5 w-5" />
-        </button>
+        <CloseButton onClick={dismiss} className="absolute right-3 top-3 z-10" />
         {mode === 'login' ? (
           <LoginForm onSuccess={succeed} onSwitchToRegister={() => setMode('register')} />
         ) : (

@@ -33,9 +33,16 @@ const DEFAULT_REASON_LABEL: Record<(typeof SERVICE_REJECTION_REASONS)[number], s
   other: 'Outro motivo',
 };
 
-function buildFields(t: WizardMessages['moderation']): ResourceScreenField[] {
+/**
+ * Campos do passo. "Motivo da recusa" só existe com `decision === 'rejected'` — aprovar ou
+ * escalar não pede motivo (antes o campo aparecia sempre e confundia quem ia aprovar).
+ */
+export function buildModerationFields(
+  t: WizardMessages['moderation'],
+  decision?: string | null
+): ResourceScreenField[] {
   const reasons = t.reasons as Record<string, string | undefined>;
-  return [
+  const fields: ResourceScreenField[] = [
     {
       name: 'decision',
       label: t.decision,
@@ -65,13 +72,15 @@ function buildFields(t: WizardMessages['moderation']): ResourceScreenField[] {
       maxLength: 1000,
     },
   ];
+  return decision === 'rejected' ? fields : fields.filter((f) => f.name !== 'rejectionReason');
 }
 
 /**
  * Passo só de `mode === 'review'` (o engine decide `mode`; o gate de permissão fica na página).
  * Config-driven via `DynamicStepForm`. O `persist` do registry chama `moderateService(...)`.
- * "Motivo da recusa" sempre renderiza (o engine não tem campo condicional); só vai pro RPC
- * quando `decision === 'rejected'` — e aí é obrigatório (`canContinue` no registry).
+ * "Motivo da recusa" só aparece com `decision === 'rejected'` — e aí é obrigatório (`canContinue`
+ * no registry). Trocar a decisão para outra limpa o motivo escolhido; o `moderateService` também
+ * só manda `p_rejection_reason` quando a decisão é recusar.
  * É o passo `reviewDecision`: o único que valida na revisão, alcançável de qualquer passo pelo
  * atalho "Decidir" do wizard.
  */
@@ -86,14 +95,18 @@ export function StepModeration({ state, patch }: WizardStepProps<ServiceWizardSt
       </div>
 
       <DynamicStepForm
-        fields={buildFields(t)}
+        fields={buildModerationFields(t, state.decision)}
         values={{
           decision: state.decision,
           rejectionReason: state.rejectionReason,
           decisionNote: state.decisionNote,
         }}
         onChange={(name, value) => {
-          if (name === 'decision') patch({ decision: String(value) });
+          if (name === 'decision') {
+            const decision = String(value);
+            // Sair de "Recusar" não deixa um motivo velho pendurado no estado.
+            patch(decision === 'rejected' ? { decision } : { decision, rejectionReason: '' });
+          }
           if (name === 'rejectionReason') patch({ rejectionReason: String(value) });
           if (name === 'decisionNote') patch({ decisionNote: String(value) });
         }}

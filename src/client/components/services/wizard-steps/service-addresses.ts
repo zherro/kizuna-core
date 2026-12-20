@@ -25,6 +25,7 @@ export function emptyServiceAddress(isPrimary = false): ServiceAddress {
     longitude: null,
     placeId: null,
     isPrimary,
+    showExact: false,
   };
 }
 
@@ -159,6 +160,7 @@ const SYNC_FIELDS = [
   'longitude',
   'placeId',
   'isPrimary',
+  'showExact',
 ] as const;
 
 export function addressChanged(a: ServiceAddress, b: ServiceAddress): boolean {
@@ -337,7 +339,7 @@ export async function fetchRefPrimaryAddress(ref: string): Promise<AddressRow | 
     if (service?.id == null) return null;
 
     const qa = new URLSearchParams({ page: '1', pageSize: '10', 'filter.service_id': String(service.id) });
-    const resA = await fetch(`/api/resources/service_addresses?${qa}`, { cache: 'no-store' });
+    const resA = await fetch(`/api/resources/service_addresses_public?${qa}`, { cache: 'no-store' });
     if (!resA.ok) return null;
     const rows = ((await resA.json().catch(() => null)) as { items?: AddressRow[] } | null)?.items ?? [];
     const live = rows.filter((r) => r.active !== false);

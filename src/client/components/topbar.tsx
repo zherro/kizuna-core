@@ -3,13 +3,14 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useRef, useState, type ReactNode } from 'react';
-import { Home, LayoutDashboard, LogIn, LogOut, Moon, Sun, X } from 'lucide-react';
+import { Home, LayoutDashboard, LogIn, LogOut, Moon, Sun } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useHeaderHeightVar } from '../hooks/use-header-height-var';
 import { HIDE_WHEN_IMMERSIVE } from '../hooks/use-immersive-mode';
 import { useAppPreferences } from '../providers/app-preferences-provider';
 import { useAuth } from '../providers/auth-provider';
 import { Button, buttonVariants } from './ui/button';
+import { CloseButton } from './ui/close-button';
 import { HeaderAvatarLink } from './header-avatar-link';
 import { MobileMenuButton } from './mobile-menu-button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from './ui/sheet';
@@ -205,14 +206,7 @@ export function Topbar({
         <SheetContent side="top" showClose={false} className="flex flex-col p-0">
           <SheetHeader className="p-3">
             <SheetTitle>{messages.nav.title}</SheetTitle>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={messages.nav.closeMenu}
-              onClick={() => setMenuOpen(false)}
-            >
-              <X className="h-4 w-4" />
-            </Button>
+            <CloseButton aria-label={messages.nav.closeMenu} onClick={() => setMenuOpen(false)} />
           </SheetHeader>
           <nav className="flex flex-col gap-1 p-3">
             {allNavLinks.map((link) => (

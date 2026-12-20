@@ -21,8 +21,8 @@ import type {
  * `isMine` is computed here (never emitted by the server `mapOutput`): the hooks
  * read the current user id from `useAuth()` and compare it against whatever
  * identity hint the row carries (`isMine` / `id_customer` / `idCustomer`), or —
- * for `useMyReview` — every returned row is mine by construction (filtered by
- * `id_customer=$session`).
+ * for `useMyReview` — the row is mine by construction (its id comes from
+ * `fn_review_eligibility`, which only returns the caller's own review).
  */
 
 const RESOURCE_BASE = '/api/resources';
@@ -356,13 +356,25 @@ export function useMyReview(domain: string, referenceId: string) {
     }
     setLoading(true);
     try {
-      const query = new URLSearchParams({
-        page: '1',
-        pageSize: '1',
-        'filter.domain': domain,
-        'filter.reference_id': referenceId,
-        'filter.id_customer': currentUserId,
+      // 1) Qual é a MINHA avaliação? `fn_review_eligibility` só devolve `review_id` da linha com
+      // `id_customer` = sessão. Não filtramos `reviews` por `id_customer` direto: a rota genérica
+      // recusa filtro por coluna fora do `select` (seria oráculo de quem avaliou o quê).
+      const elig = await fetch(`${RESOURCE_BASE}/fn_review_eligibility`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_domain: domain, p_reference_id: referenceId }),
+        cache: 'no-store',
       });
+      const eligJson = await readJson(elig);
+      if (!activeRef.current) return;
+      const eligRow = eligJson.ok ? (unwrapRow(eligJson.body) as RawRecord | null) : null;
+      const reviewId = eligRow?.review_id != null ? String(eligRow.review_id) : '';
+      if (!reviewId) {
+        setReview(null);
+        return;
+      }
+      // 2) A linha, pela PK.
+      const query = new URLSearchParams({ page: '1', pageSize: '1', 'filter.id': reviewId });
       const res = await fetch(`${RESOURCE_BASE}/reviews?${query.toString()}`, {
         cache: 'no-store',
       });
@@ -374,7 +386,7 @@ export function useMyReview(domain: string, referenceId: string) {
       }
       const first = asArray(body?.items)[0] ?? null;
       const parsed = first ? coerceReview(first, currentUserId) : null;
-      // Filtered by id_customer=$session → every returned row is mine.
+      // O id veio da elegibilidade (id_customer = sessão) → a linha é minha.
       setReview(parsed ? { ...parsed, isMine: true } : null);
     } catch {
       if (activeRef.current) setReview(null);

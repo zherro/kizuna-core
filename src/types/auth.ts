@@ -10,6 +10,8 @@ export type PermissionActions = {
   link?: boolean;
   /** `analytics.site`: ver as visitas do site inteiro (page_view/UTM, analytics 0005). */
   site?: boolean;
+  /** `services.moderate` (e outros `*.moderate`): aprovar/recusar conteúdo. */
+  moderate?: boolean;
 };
 export type PermissionMap = Record<string, PermissionActions>;
 

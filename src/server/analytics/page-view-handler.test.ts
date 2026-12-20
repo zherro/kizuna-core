@@ -18,10 +18,19 @@ const MOBILE_UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
 const HASH = 'abcdef0123456789abcdef0123456789';
 
-function req(body: unknown, headers: Record<string, string> = {}, contentType = 'text/plain;charset=UTF-8') {
+function req(
+  body: unknown,
+  headers: Record<string, string> = {},
+  contentType = 'text/plain;charset=UTF-8'
+) {
   return new Request('http://localhost/api/analytics/page-view', {
     method: 'POST',
-    headers: { 'content-type': contentType, 'user-agent': MOBILE_UA, 'x-forwarded-for': '187.12.45.9', ...headers },
+    headers: {
+      'content-type': contentType,
+      'user-agent': MOBILE_UA,
+      'x-forwarded-for': '187.12.45.9',
+      ...headers,
+    },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 }
@@ -65,6 +74,15 @@ describe('createAnalyticsPageViewHandler', () => {
     });
   });
 
+  it('código do convite (e token) nunca é gravado: vira marcador', async () => {
+    const handler = createAnalyticsPageViewHandler();
+    await handler(req({ p_path: '/convite/aB3-_xYz0123456789abcdef?x=1', p_visitor_hash: HASH }));
+    expect(args().p_path).toBe('/convite/:codigo');
+    rpc.mockClear();
+    await handler(req({ p_path: '/redefinir/AbCdEfGhIjKlMnOpQrSt12', p_visitor_hash: HASH }));
+    expect(args().p_path).toBe('/redefinir/:token');
+  });
+
   it('cidade inválida vira null; aparelho ausente sai do user-agent; sem utm = null', async () => {
     const handler = createAnalyticsPageViewHandler();
     await handler(req({ p_path: '/', p_visitor_hash: HASH, p_city: 'painel' }));
@@ -72,23 +90,31 @@ describe('createAnalyticsPageViewHandler', () => {
   });
 
   it('collect.device=false não grava aparelho', async () => {
-    const handler = createAnalyticsPageViewHandler({ config: parseAnalyticsConfig({ collect: { device: false } }) });
+    const handler = createAnalyticsPageViewHandler({
+      config: parseAnalyticsConfig({ collect: { device: false } }),
+    });
     await handler(req({ p_path: '/busca', p_visitor_hash: HASH, p_device: 'mobile' }));
     expect(args().p_device).toBeNull();
   });
 
   it('painel e api → 204 sem banco', async () => {
     const handler = createAnalyticsPageViewHandler();
-    expect((await handler(req({ p_path: '/painel/metricas', p_visitor_hash: HASH }))).status).toBe(204);
+    expect((await handler(req({ p_path: '/painel/metricas', p_visitor_hash: HASH }))).status).toBe(
+      204
+    );
     expect((await handler(req({ p_path: '/api/x', p_visitor_hash: HASH }))).status).toBe(204);
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it('robô, analytics desligado → 204 sem banco', async () => {
     const handler = createAnalyticsPageViewHandler();
-    const bot = await handler(req({ p_path: '/', p_visitor_hash: HASH }, { 'user-agent': 'Googlebot/2.1' }));
+    const bot = await handler(
+      req({ p_path: '/', p_visitor_hash: HASH }, { 'user-agent': 'Googlebot/2.1' })
+    );
     expect(bot.status).toBe(204);
-    const off = createAnalyticsPageViewHandler({ config: parseAnalyticsConfig({ enabled: false }) });
+    const off = createAnalyticsPageViewHandler({
+      config: parseAnalyticsConfig({ enabled: false }),
+    });
     expect((await off(req({ p_path: '/', p_visitor_hash: HASH }))).status).toBe(204);
     expect(rpc).not.toHaveBeenCalled();
   });
@@ -98,8 +124,12 @@ describe('createAnalyticsPageViewHandler', () => {
     expect((await handler(req({ p_path: 'sem-barra', p_visitor_hash: HASH }))).status).toBe(400);
     expect((await handler(req({ p_path: '/', p_visitor_hash: 'XYZ' }))).status).toBe(400);
     expect((await handler(req('{nope'))).status).toBe(400);
-    expect((await handler(req({ p_path: '/', p_visitor_hash: HASH, pad: 'x'.repeat(3000) }))).status).toBe(413);
-    expect((await handler(req({ p_path: '/', p_visitor_hash: HASH }, {}, 'text/html'))).status).toBe(415);
+    expect(
+      (await handler(req({ p_path: '/', p_visitor_hash: HASH, pad: 'x'.repeat(3000) }))).status
+    ).toBe(413);
+    expect(
+      (await handler(req({ p_path: '/', p_visitor_hash: HASH }, {}, 'text/html'))).status
+    ).toBe(415);
     limit.mockReturnValue(false);
     expect((await handler(req({ p_path: '/', p_visitor_hash: HASH }))).status).toBe(429);
     expect(rpc).not.toHaveBeenCalled();
@@ -110,9 +140,13 @@ describe('createAnalyticsPageViewHandler', () => {
     try {
       const handler = createAnalyticsPageViewHandler();
       rpc.mockResolvedValueOnce(new Response('{}', { status: 404 }));
-      expect(await (await handler(req({ p_path: '/', p_visitor_hash: HASH }))).json()).toEqual({ tracked: false });
+      expect(await (await handler(req({ p_path: '/', p_visitor_hash: HASH }))).json()).toEqual({
+        tracked: false,
+      });
       rpc.mockRejectedValueOnce(new ServiceUnavailableError());
-      expect(await (await handler(req({ p_path: '/', p_visitor_hash: HASH }))).json()).toEqual({ tracked: false });
+      expect(await (await handler(req({ p_path: '/', p_visitor_hash: HASH }))).json()).toEqual({
+        tracked: false,
+      });
     } finally {
       warn.mockRestore();
     }

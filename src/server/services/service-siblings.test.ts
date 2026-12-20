@@ -47,7 +47,7 @@ describe('fetchServiceSiblings', () => {
     expect(opts1.where.or).toMatch(/^\(expires_at\.is\.null,expires_at\.gt\./);
 
     const [res2, filters2, opts2] = serverFetchResource.mock.calls[1];
-    expect(res2).toBe('service_addresses');
+    expect(res2).toBe('service_addresses_public');
     expect(filters2).toEqual({ active: 'true' });
     expect(opts2.where).toEqual({ service_id: 'in.(20)', city_ibge: 'in.(5108402)' });
   });

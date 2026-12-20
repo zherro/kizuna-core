@@ -66,3 +66,36 @@ describe('MessageBubble', () => {
     expect(cls(container.firstChild)).toContain('justify-end');
   });
 });
+
+describe('MessageBubble: denúncia', () => {
+  const recebida: ChatMessage = { ...base, senderId: 'u-outro', direction: 'inbound' };
+
+  it('tocar numa mensagem recebida mostra "Denunciar mensagem"', async () => {
+    const onReport = vi.fn();
+    const u = userEvent.setup();
+    render(<MessageBubble message={recebida} me="u-me" onRetry={vi.fn()} onReport={onReport} />);
+    expect(screen.queryByText('Denunciar mensagem')).toBeNull();
+    await u.click(screen.getByText('olá'));
+    await u.click(screen.getByText('Denunciar mensagem'));
+    expect(onReport).toHaveBeenCalledWith(recebida);
+  });
+
+  it('a própria mensagem e a já retirada não oferecem denúncia', async () => {
+    const u = userEvent.setup();
+    const { rerender } = render(
+      <MessageBubble message={base} me="u-me" onRetry={vi.fn()} onReport={vi.fn()} />
+    );
+    await u.click(screen.getByText('olá'));
+    expect(screen.queryByText('Denunciar mensagem')).toBeNull();
+    rerender(
+      <MessageBubble
+        message={{ ...recebida, messageType: 'system' }}
+        me="u-me"
+        onRetry={vi.fn()}
+        onReport={vi.fn()}
+      />
+    );
+    await u.click(screen.getByText('olá'));
+    expect(screen.queryByText('Denunciar mensagem')).toBeNull();
+  });
+});

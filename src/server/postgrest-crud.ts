@@ -2,6 +2,7 @@ import { revalidateTag, unstable_cache } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { getAuthHeaderFromCookies, getSession } from './auth';
 import { rpcAuthMode } from './rpc-auth';
+import { GENERIC_PG_ERROR_MESSAGE, publicPgError, type PublicPgError } from './api-error';
 import { pgrstRpc, pgrstTable } from './postrest/conn';
 import { postgrestResources, postgrestRpcs, type ResourceConfig } from '@/lib/server/resources';
 import type { ResourceSeed } from '../client/hooks/resource-seed';
@@ -14,26 +15,85 @@ function getResourceConfig(resource: string) {
   return config;
 }
 
-function parsePgError(payload: unknown) {
-  const json = (payload as RecordValue | null) ?? null;
-  const code = json?.code as string | undefined;
-  const details =
-    (json?.details as string | undefined) ||
-    (json?.hint as string | undefined) ||
-    (json?.error as string | undefined);
+/**
+ * Erro do PostgREST → corpo seguro para o cliente (`publicPgError`, mesma regra do
+ * /api/postgrest/rpc): só a mensagem de erro levantado pelo app (RAISE nosso) passa; texto cru do
+ * banco (coluna inexistente, valores de outras linhas em `details`) fica no log do servidor.
+ */
+export function parsePgError(payload: unknown): PublicPgError {
+  return publicPgError(payload, GENERIC_PG_ERROR_MESSAGE, '[resources] erro do PostgREST');
+}
 
-  // 23505 = unique_violation — PostgREST's raw message ("duplicate key value violates unique
-  // constraint ...") isn't something to show a user, so translate it generically. Specific forms
-  // (e.g. displayName) can still show a more targeted message from `details` if they need to.
-  // A RAISE ... USING ERRCODE = 'unique_violation' de uma RPC já traz mensagem própria em
-  // português ("Você já avaliou este serviço.") — só a mensagem crua do Postgres é traduzida.
-  const rawMessage = json?.message as string | undefined;
-  const message =
-    code === '23505' && (!rawMessage || /duplicate key|unique constraint/i.test(rawMessage))
-      ? 'Já existe um registro com esse valor. Verifique os campos que precisam ser únicos.'
-      : (rawMessage ?? 'Erro ao processar requisicao no PostgREST.');
+/** Nome de coluna aceito em `filter.<col>`, `filter_cs.<col>` e `orderBy`. */
+const COLUMN_NAME = /^[a-z_][a-z0-9_]*$/;
 
-  return { message, details };
+export function isSafeColumnName(name: string): boolean {
+  return COLUMN_NAME.test(name);
+}
+
+/**
+ * Colunas REAIS (top-level) do `select` do recurso: `col`, `alias:col` → `col`, `col::text` → `col`,
+ * `col->>chave` → `col`. Embeds (`rel(...)`, `alias:rel!fk(...)`, `...rel(...)`) não entram — o
+ * filtro genérico só aceita coluna da própria tabela. `*` → `null` (todas as colunas já saem).
+ */
+export function selectColumns(select: string): Set<string> | null {
+  const out = new Set<string>();
+  let depth = 0;
+  let current = '';
+  const items: string[] = [];
+  for (const ch of select) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) {
+      items.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  items.push(current);
+  for (const raw of items) {
+    const item = raw.trim();
+    if (!item || item.includes('(') || item.startsWith('...')) continue;
+    if (item === '*') return null;
+    // `alias:col` (um `:` só); `::` é cast, não alias.
+    const noCast = item.split('::')[0];
+    const colon = noCast.indexOf(':');
+    const source = colon >= 0 ? noCast.slice(colon + 1) : noCast;
+    const column = source.split('->')[0].trim();
+    if (isSafeColumnName(column)) out.add(column);
+  }
+  return out;
+}
+
+/**
+ * Colunas que o cliente pode usar em `filter.<col>`, `filter_cs.<col>` e `orderBy`: as que o
+ * próprio recurso já devolve (`select`), as de busca, a PK, o soft delete, a ordem padrão e as
+ * liberadas em `filterableColumns`. Sem isto, qualquer coluna da tabela servia de oráculo — ex.:
+ * `reviews?filter.author_name=Maria Silva` revelava o nome completo por trás do mascarado.
+ * `null` = recurso com `select: '*'` (já devolve tudo; nada a esconder pelo filtro).
+ */
+export function allowedFilterColumns(config: ResourceConfig): Set<string> | null {
+  const fromSelect = selectColumns(config.select);
+  if (!fromSelect) return null;
+  for (const col of [
+    ...config.searchableColumns,
+    ...(config.searchableNumericColumns ?? []),
+    config.primaryKey,
+    config.softDeleteField,
+    config.defaultOrder?.split('.')[0],
+    ...(config.filterableColumns ?? []),
+  ]) {
+    if (col) fromSelect.add(col.trim());
+  }
+  return fromSelect;
+}
+
+function columnNotAllowed(column: string) {
+  return NextResponse.json(
+    { message: `Filtro ou ordenação por "${column}" não é permitido neste recurso.` },
+    { status: 400 }
+  );
 }
 
 function parseTotalFromContentRange(contentRange: string | null) {
@@ -41,6 +101,31 @@ function parseTotalFromContentRange(contentRange: string | null) {
   const total = contentRange.split('/').at(-1);
   const parsed = Number(total);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Maior termo de busca aceito — mais que isso só custa ao banco. */
+export const MAX_SEARCH_LENGTH = 100;
+
+/**
+ * Termo de busca do usuário pronto para virar padrão de `ilike`: sem `*` (o curinga é nosso),
+ * caracteres de controle viram espaço, e no máximo `MAX_SEARCH_LENGTH` caracteres.
+ */
+export function normalizeSearchTerm(raw: string): string {
+  return raw
+    .replace(/\*/g, '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .trim()
+    .slice(0, MAX_SEARCH_LENGTH)
+    .trim();
+}
+
+/**
+ * Valor entre aspas duplas para filtros lógicos do PostgREST (`or=(...)`, `and=(...)`): dentro
+ * das aspas, `,` `.` `(` `)` `:` são texto; `\` e `"` são escapados com `\`. O `*` continua
+ * virando `%` no `like/ilike` (o PostgREST converte depois de ler o valor).
+ */
+export function quotePostgrestValue(value: string): string {
+  return `"${value.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
 }
 
 function parsePositiveInt(value: string | null, fallback: number) {
@@ -79,6 +164,18 @@ function getSchemaHeaders(config: ResourceConfig, method: 'GET' | 'POST' | 'PATC
   }
 
   return headers;
+}
+
+/** Resposta com dado ou cookie de usuário: nem CDN nem proxy compartilhado guardam. */
+export const PRIVATE_NO_STORE = 'private, no-store';
+
+/** A requisição trouxe cookie de sessão? (fora de contexto do Next — scripts/testes — conta como não). */
+async function hasSessionCookie(): Promise<boolean> {
+  try {
+    return (await getAuthHeaderFromCookies()) !== null;
+  } catch {
+    return false;
+  }
 }
 
 async function ensureAuthenticated() {
@@ -209,7 +306,18 @@ export async function listResource(resource: string, request: Request) {
   );
   const offset = (page - 1) * pageSize;
   const search = (searchParams.get('search') ?? '').trim();
-  const orderBy = (searchParams.get('orderBy') ?? config?.defaultOrder ?? '').trim();
+  const requestedOrder = (searchParams.get('orderBy') ?? '').trim();
+  const allowed = allowedFilterColumns(config);
+  const isAllowed = (column: string) => allowed === null || allowed.has(column);
+  if (requestedOrder && isSafeColumnName(requestedOrder) && !isAllowed(requestedOrder)) {
+    return columnNotAllowed(requestedOrder);
+  }
+  // Coluna de ordenação vinda do cliente só com nome simples; senão vale a ordem padrão.
+  const orderBy = (
+    requestedOrder && isSafeColumnName(requestedOrder)
+      ? requestedOrder
+      : (config?.defaultOrder ?? '')
+  ).trim();
   const orderDirection =
     (searchParams.get('orderDirection') ?? 'asc').toLowerCase() === 'desc' ? 'desc' : 'asc';
 
@@ -229,15 +337,12 @@ export async function listResource(resource: string, request: Request) {
       : { offset: String(offset) }),
   });
 
-  if (config.softDeleteField) {
-    query.set(config.softDeleteField, 'eq.false');
-  }
-
-  if (search && config.searchableColumns.length > 0) {
-    const normalizedSearch = search.replace(/\*/g, '').trim();
-    const clauses = config.searchableColumns.map(
-      (column) => `${column}.ilike.*${normalizedSearch}*`
-    );
+  const normalizedSearch = normalizeSearchTerm(search);
+  if (normalizedSearch && config.searchableColumns.length > 0) {
+    // O termo vai ENTRE ASPAS no `or=(...)`: vírgula, parênteses e ponto dentro dele são texto,
+    // não sintaxe do PostgREST (antes, `a),id.gt.0,(title.ilike.*` injetava condições).
+    const pattern = quotePostgrestValue(`*${normalizedSearch}*`);
+    const clauses = config.searchableColumns.map((column) => `${column}.ilike.${pattern}`);
     if (/^\d{1,18}$/.test(normalizedSearch)) {
       for (const column of config.searchableNumericColumns ?? []) {
         clauses.push(`${column}.eq.${Number(normalizedSearch)}`);
@@ -246,18 +351,41 @@ export async function listResource(resource: string, request: Request) {
     query.set('or', `(${clauses.join(',')})`);
   }
 
+  // Filtros do cliente: só nomes de coluna simples — nada de `select`, `order`, `or`, `limit`
+  // ou outros parâmetros do PostgREST (que não casam com o padrão: têm de ser uma coluna).
+  const reserved = new Set([
+    'select',
+    'order',
+    'limit',
+    'offset',
+    'or',
+    'and',
+    'not',
+    'on_conflict',
+    'columns',
+  ]);
   for (const [key, value] of searchParams.entries()) {
     if (key.startsWith('filter_cs.')) {
       const field = key.slice('filter_cs.'.length).trim();
       const filterValue = value.trim();
-      if (field && filterValue) query.set(field, `cs.${filterValue}`);
+      if (field && filterValue && isSafeColumnName(field) && !reserved.has(field)) {
+        if (!isAllowed(field)) return columnNotAllowed(field);
+        query.set(field, `cs.${filterValue}`);
+      }
       continue;
     }
     if (!key.startsWith('filter.')) continue;
     const field = key.slice('filter.'.length).trim();
     const filterValue = value.trim();
-    if (!field || !filterValue) continue;
+    if (!field || !filterValue || !isSafeColumnName(field) || reserved.has(field)) continue;
+    // Coluna fora da lista do recurso: 400 (não ignora em silêncio — a tela veria dado sem filtro).
+    if (!isAllowed(field)) return columnNotAllowed(field);
     query.set(field, `eq.${parseFilterValue(filterValue)}`);
+  }
+
+  // Depois dos filtros do cliente: `filter.<softDeleteField>=true` não traz o que foi apagado.
+  if (config.softDeleteField) {
+    query.set(config.softDeleteField, 'eq.false');
   }
 
   let items: ReturnType<typeof mapRows>;
@@ -273,10 +401,7 @@ export async function listResource(resource: string, request: Request) {
     } catch (error) {
       if (error instanceof PublicListError) {
         const err = parsePgError(error.body);
-        return NextResponse.json(
-          { message: err.message, details: err.details },
-          { status: error.status }
-        );
+        return NextResponse.json(err, { status: error.status });
       }
       throw error;
     }
@@ -299,10 +424,7 @@ export async function listResource(resource: string, request: Request) {
 
     if (!response.ok) {
       const err = parsePgError(payload);
-      return NextResponse.json(
-        { message: err.message, details: err.details },
-        { status: response.status }
-      );
+      return NextResponse.json(err, { status: response.status });
     }
 
     items = mapRows(config, payload);
@@ -318,9 +440,14 @@ export async function listResource(resource: string, request: Request) {
     totalPages,
   });
   // Listagem pública marcada como cacheável: navegador guarda 1/5 do TTL, CDN o TTL inteiro e
-  // serve velho enquanto renova. Nunca em recurso autenticado (resposta por usuário).
-  if (config.publicCacheSeconds && config.listRequiresAuth === false) {
-    const ttl = config.publicCacheSeconds;
+  // serve velho enquanto renova. Só para visitante ANÔNIMO: com sessão (recurso autenticado ou
+  // listagem pública pedida por quem está logado) a resposta é `private, no-store` — o proxy pode
+  // ter anexado um `Set-Cookie: session=...` renovado, que um cache compartilhado não pode guardar.
+  const withSession = authHeader !== null || (await hasSessionCookie());
+  if (withSession) {
+    result.headers.set('Cache-Control', PRIVATE_NO_STORE);
+  } else if (cacheTtl) {
+    const ttl = cacheTtl;
     result.headers.set(
       'Cache-Control',
       `public, max-age=${Math.floor(ttl / 5)}, s-maxage=${ttl}, stale-while-revalidate=${ttl * 2}`
@@ -362,9 +489,7 @@ export async function createResource(resource: string, request: Request) {
   }
 
   const schemaHeaders = getSchemaHeaders(config, 'POST');
-  const upsert = config.upsertOn
-    ? `&on_conflict=${encodeURIComponent(config.upsertOn)}`
-    : '';
+  const upsert = config.upsertOn ? `&on_conflict=${encodeURIComponent(config.upsertOn)}` : '';
   const response = await pgrstTable(
     `/${config.table}?select=${encodeURIComponent(config.select)}${upsert}`,
     {
@@ -388,10 +513,7 @@ export async function createResource(resource: string, request: Request) {
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   const [created] = mapRows(config, payload);
@@ -403,6 +525,13 @@ export async function createResource(resource: string, request: Request) {
 }
 
 export async function getResourceById(resource: string, id: string) {
+  const response = await getResourceByIdUncached(resource, id);
+  // Registro lido com a sessão do usuário: nunca em cache compartilhado.
+  response.headers.set('Cache-Control', PRIVATE_NO_STORE);
+  return response;
+}
+
+async function getResourceByIdUncached(resource: string, id: string) {
   const authState = await ensureAuthenticated();
   if (authState.error) return authState.error;
 
@@ -436,10 +565,7 @@ export async function getResourceById(resource: string, id: string) {
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   const [item] = mapRows(config, payload);
@@ -519,10 +645,7 @@ export async function updateResource(
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   const [updated] = mapRows(config, payload);
@@ -573,10 +696,7 @@ export async function deleteResource(resource: string, id: string) {
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   const deletedRows = Array.isArray(payload) ? payload : [];
@@ -726,10 +846,7 @@ export async function executeRpcResource(resource: string, request: Request) {
 
   if (!response.ok) {
     const err = parsePgError(payload);
-    return NextResponse.json(
-      { message: err.message, details: err.details },
-      { status: response.status }
-    );
+    return NextResponse.json(err, { status: response.status });
   }
 
   return NextResponse.json({ items: Array.isArray(payload) ? payload : [], payload });
