@@ -79,6 +79,12 @@ export type AddressFeatureFlags = {
    * própria de carregamento.
    */
   map: boolean;
+
+  /**
+   * Exibe "Sem CEP? Informar latitude e longitude". Desligue quando a tela já oferece um jeito
+   * melhor de marcar o ponto (ex.: um mapa para arrastar o pino). Default `true`.
+   */
+  coordinates: boolean;
 };
 
 type AddressFormProps = {
@@ -119,6 +125,17 @@ type AddressFormProps = {
    * busca) e o rótulo vira "CEP (opcional)"; cidade e UF são escolhidas numa lista. Default `true`.
    */
   requirePostalCode?: boolean;
+
+  /** Compacto sem endereço: título do card que abre o painel. Default "Informar endereço". */
+  addLabel?: string;
+  /** Linha de apoio do mesmo card. `null` esconde. Default: depende de `requirePostalCode`. */
+  addHint?: string | null;
+  /**
+   * Compacto com CEP obrigatório: o painel abre só com o CEP (e a busca/coordenadas como
+   * alternativa). Rua, número, bairro e cidade aparecem depois que o CEP é achado; CEP não achado
+   * ou consulta fora do ar libera o formulário inteiro para digitar. Default `false` (tudo à vista).
+   */
+  cepFirst?: boolean;
 };
 
 // ============================================================
@@ -130,6 +147,7 @@ const DEFAULT_FEATURES: AddressFeatureFlags = {
   modalSearch: true,
   locationSelection: false,
   map: false,
+  coordinates: true,
 };
 
 // ============================================================
@@ -154,6 +172,9 @@ export function AddressForm({
   searchLabel = 'Pesquisar localização',
   emphasizeCep = false,
   requirePostalCode = true,
+  addLabel = 'Informar endereço',
+  addHint,
+  cepFirst = false,
   bare = false,
   autoOpen = false,
 }: AddressFormProps) {
@@ -571,7 +592,7 @@ export function AddressForm({
     </button>
   );
 
-  const coordsField = (
+  const coordsField = features.coordinates && (
     <div className="space-y-2">
       <button
         type="button"
@@ -768,6 +789,14 @@ export function AddressForm({
       !address.number.trim() ? 'número' : null,
       !cityOk ? 'cidade' : null,
     ].filter((m): m is string => m !== null);
+    // CEP primeiro: o resto só depois do CEP achado, de uma falha dele, de coordenadas ou de um
+    // endereço que já veio preenchido (edição).
+    const showDetails =
+      !(cepFirst && requirePostalCode) ||
+      cepStatus === 'found' ||
+      cepFailed ||
+      address.latitude !== null ||
+      resolved;
     const summaryWarning = missing.length
       ? `Falta ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} e ${missing.at(-1)}` : missing[0]}`
       : null;
@@ -784,7 +813,14 @@ export function AddressForm({
             />
           ) : (
             <AddAddressCard
-              hint={requirePostalCode ? 'Pelo CEP ou pesquisando o local' : 'Pesquise o local ou informe o CEP'}
+              label={addLabel}
+              hint={
+                addHint !== undefined
+                  ? addHint
+                  : requirePostalCode
+                    ? 'Pelo CEP ou pesquisando o local'
+                    : 'Pesquise o local ou informe o CEP'
+              }
               disabled={disabled}
               bare={bare}
               onAdd={() => setEditOpen(true)}
@@ -815,7 +851,9 @@ export function AddressForm({
               {requirePostalCode ? cepField : searchTrigger(searchLabel)}
               {requirePostalCode ? searchTrigger(searchLabel) : cepField}
               {coordsField}
-              <div className="space-y-4 border-t border-border pt-4">{detailFields}</div>
+              {showDetails ? (
+                <div className="space-y-4 border-t border-border pt-4">{detailFields}</div>
+              ) : null}
             </EditAddressDrawer>
           </BodyPortal>
         )}
@@ -912,12 +950,14 @@ function AddressSummary({
 
 /** Compacto sem endereço: um card só, que abre o painel. */
 function AddAddressCard({
+  label,
   hint,
   disabled,
   bare,
   onAdd,
 }: {
-  hint: string;
+  label: string;
+  hint: string | null;
   disabled?: boolean;
   bare?: boolean;
   onAdd: () => void;
@@ -938,8 +978,8 @@ function AddAddressCard({
         <Plus className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold text-foreground">Informar endereço</span>
-        <span className="block text-sm text-muted-foreground">{hint}</span>
+        <span className="block text-sm font-semibold text-foreground">{label}</span>
+        {hint ? <span className="block text-sm text-muted-foreground">{hint}</span> : null}
       </span>
     </button>
   );

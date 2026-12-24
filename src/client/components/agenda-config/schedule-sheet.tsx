@@ -30,6 +30,11 @@ type ScheduleSheetProps = {
   timezone: string;
   onClose: () => void;
   onSubmit: (draft: ScheduleDraft) => Promise<boolean>;
+  /**
+   * Optional: replaces `suggestScheduleName` while the name is still the automatic one. When
+   * editing, a name equal to the suggestion for the saved hours keeps following the hours.
+   */
+  suggestName?: (hours: ScheduleHourRecord[]) => string;
 };
 
 function cloneHours(source: ScheduleWithHours | null): ScheduleHourRecord[] {
@@ -47,6 +52,7 @@ function ScheduleSheetBody({
   timezone,
   onClose,
   onSubmit,
+  suggestName = suggestScheduleName,
 }: Readonly<Omit<ScheduleSheetProps, 'open'>>) {
   const initial = useMemo(
     () => ({ name: editing?.name ?? '', hours: cloneHours(editing) }),
@@ -55,11 +61,20 @@ function ScheduleSheetBody({
 
   const [name, setName] = useState(initial.name);
   const [hours, setHours] = useState<ScheduleHourRecord[]>(initial.hours);
-  const [nameTouched, setNameTouched] = useState(Boolean(editing));
+  // Editing keeps the saved name, unless it is still the automatic one for the saved hours:
+  // then it keeps following the hours (only with a custom `suggestName`; default is unchanged).
+  const [nameTouched, setNameTouched] = useState(
+    Boolean(editing) &&
+      !(
+        editing &&
+        suggestName !== suggestScheduleName &&
+        editing.name === suggestName(initial.hours)
+      )
+  );
   const [error, setError] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
-  const effectiveName = nameTouched ? name : suggestScheduleName(hours);
+  const effectiveName = nameTouched ? name : suggestName(hours);
 
   const dirty = JSON.stringify({ name: effectiveName, hours }) !== JSON.stringify(initial);
 
