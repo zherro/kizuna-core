@@ -9,7 +9,6 @@
 * [Recuperar senha](comecando/recuperar-senha.md)
 * [Login com Google e telefone](comecando/login-social-telefone.md)
 * [Configuração (kizuna.config.json)](comecando/configuracao.md)
-* [CLI](comecando/cli.md)
 
 ## Arquitetura
 
@@ -43,7 +42,6 @@
 
 * [Plugins](plugins/README.md)
   * [Plugin services](plugins/services.md)
-  * [Plugin search](plugins/search.md)
   * [Plugin location](plugins/location.md)
   * [Plugin tickets](plugins/tickets.md)
   * [Plugin ads](plugins/ads.md)

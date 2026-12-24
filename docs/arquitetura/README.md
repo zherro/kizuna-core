@@ -6,11 +6,8 @@
 kizuna-core/
 ├── sql/                        core auth schema + RBAC + plugin registry (0001-0118, apply in order)
 ├── plugins/<name>/NNNN_*.sql   optional, independent tables — see ../plugins/README.md
-├── plugins/<name>/shell/       plugin's slice of the app shell (routes/pages + manifest.json)
-├── template/                   generic app shell copied into the project (kizuna.manifest.json:
-│                               managed / seed / install) — see ../comecando/cli.md
-├── starter/                    initial kizuna.config.json / kizuna.plugins.json / README of a new project
-├── cli/                        `node kizuna-core/cli …` (install, update, sync, db, …)
+├── starter/                    sample kizuna.config.json used by the tests
+├── cli/                        `node kizuna-core/cli …` (check, db, token)
 ├── scripts/install.sh          fresh-install: sql/ then requested plugins
 └── src/
     ├── types/                  ResourceConfig, ScreenConfig, AuthContext, PermissionMap, ...

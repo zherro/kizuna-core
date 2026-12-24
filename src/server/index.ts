@@ -115,7 +115,6 @@ export {
   type LocationCityItem,
   type ResolvedLocation,
 } from './location';
-export { createRouteHandler, type RouteHandlerOptions } from './location/route-handler';
 export { searchAddress, photonToPlaces, type AddressPlace } from './location/address-search';
 export type { OtpProvider, OtpPayload, OtpSendResult, OtpConfig, OtpPurpose } from './otp/types';
 export { normalizeBrMobile, maskPhone } from './otp/phone';
@@ -129,7 +128,6 @@ export {
   type AccountLevelsSetup,
   type AccountLevelView,
 } from './account-levels';
-export { RequireLevel } from './require-level';
 
 export {
   listResource,
@@ -145,7 +143,6 @@ export {
 } from './postgrest-crud';
 
 export { pgrstTable, pgrstRpc } from './postrest/conn';
-export { isOnboardingCompletedServer } from './onboarding';
 export {
   getStorageService,
   fileContentSizeFromRequest,
@@ -153,7 +150,6 @@ export {
   isBlockedUpload,
   type FileContentSize,
 } from './storage-service';
-export { handleSearchChat } from './search';
 export {
   apiError,
   exposeErrorDetails,
@@ -211,41 +207,19 @@ export {
   type CategoryRailTarget,
 } from './services/category-rail-data';
 export {
-  loadBrowseRails,
-  BROWSE_RAILS_TAG,
-  type LoadBrowseRailsOptions,
-} from './services/browse-rails-data';
-export {
-  loadTodayFeed,
-  localDayKey,
-  startsOnDay,
-  TODAY_TIME_ZONE,
-  DEFAULT_TODAY_LIMIT,
-  type TodaySection,
-  type TodaySectionConfig,
-  type LoadTodayFeedOptions,
-} from './services/today-feed-data';
-export {
   loadServicesByTags,
   buildTagSearchParams,
   type ServiceTagRailData,
   type LoadServicesByTagsOptions,
 } from './services/tag-rail-data';
-export { createContactHandler } from './tickets/contact-handler';
 export {
   createAnalyticsPageViewHandler,
   type AnalyticsPageViewHandlerOptions,
   createAnalyticsTrackHandler,
   lookupIpRegion,
-  revealAnalyticsIp,
   type AnalyticsTrackHandlerOptions,
   type IpRegion,
 } from './analytics';
-export {
-  createContactTicket,
-  validateContactInput,
-  type ContactInput,
-} from './tickets/contact-ticket';
 
 export { sealToken, openToken, generateAppEncryptionKey, encryptValue, decryptValue, hmacValue } from './app-crypto';
 export {

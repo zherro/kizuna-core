@@ -360,7 +360,7 @@ remover, marcar o principal), gravada em `service_addresses` (ver [Plugin servic
   os endereços já salvos: apenas deixam de ser exigidos e o passo não sincroniza (sem DELETE).
 * O passo persiste **por diff** (cria, atualiza e remove linhas) e só grava com o serviço já criado.
 * O perfil escolhido **substitui o anterior por inteiro** (sem merge), como em todo `stepProfiles`.
-* A busca filtra por **qualquer** endereço do serviço; veja [Plugin search](../plugins/search.md).
+* A busca filtra por **qualquer** endereço do serviço.
 
 ```json
 "stepProfiles": {

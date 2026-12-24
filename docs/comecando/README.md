@@ -4,6 +4,9 @@ description: Criar um projeto sobre o kizuna-core, subir o banco e manter o core
 
 # Instalação
 
+> **Esta branch é só do Alô e não cria projeto novo.** Os passos com `install` e `update` valem na
+> `main`. Veja `STATUS.md`.
+
 A casca do app (rotas, layout, `package.json`…) é **materializada** por
 `node kizuna-core/cli install` a partir do `kizuna-core/template/` — e daí em diante é do projeto.
 
@@ -104,4 +107,4 @@ node kizuna-core/cli lock                  # marca versão como "vista" sem apli
 ```
 
 Referência completa dos comandos, do `kizuna.lock` e das estratégias managed/seed/install/merge:
-[CLI](cli.md).
+a página do CLI, na `main`.

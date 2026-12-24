@@ -5,30 +5,24 @@ layer, a JSON-driven screen-engine, and a UI kit. Genuinely independent of any o
 project-specific env var names, no app-specific imports. `sql/` + `plugins/` is the DB side;
 `src/` is the TS side. Consumed via a tsconfig path alias (`@kizuna/core/*`), not an npm package.
 
-## CLI + template/ (starter)
+## Esta branch é só do Alô Serviço
 
-O core não é só biblioteca: ele carrega a **casca base** de um app Next.js e um **CLI Node** que
-a materializa num projeto e mantém projeto ↔ core alinhados. Ver **`docs/comecando/cli.md`**.
+Em 24/12/2026 saiu daqui tudo o que o Alô não usa. O que não existe mais nesta branch:
 
-- `VERSION` — string semver única (hoje `0.5.0`); sinal do version-gate. Bumpa só em mudança
-  relevante pro consumidor (`template/`, shell de plugin, migration nova, API pública). `git log`
-  é o changelog — sem `CHANGELOG`.
-- `cli/` — `index.mjs` (dispatcher) + `commands/{install,update,sync,lock,check,adopt,plugin,db,token}.mjs`
-  - `lib/*.mjs`. Zero deps, ESM, Node ≥ 20. Testes: `npx vitest run cli/`.
-- `template/` — `kizuna.manifest.json` (~100 paths em 3 modos — `managed` / `seed` / `install` —
-  + `merge` do `package.json`) + os arquivos da casca base. A casca genérica inteira vive aqui:
-  login/cadastro, home, páginas por cidade (`[cidade]`), detalhe de anúncio, painel (home,
-  métricas, onboarding, root/security, revisão por IA), rotas de API (auth, resources, IA,
-  storage, location, onboarding…). O projeto consumidor só guarda o que é dele (seeds editados,
-  arquivos `install` — imagens, artes, páginas de conteúdo — e os pacotes próprios).
-- `plugins/<n>/shell/` — fragmento de casca por plugin (rotas limpas + registry): hoje
-  `agenda`, `location`, `onboarding`, `pages`, `search`, `services`, `storage`, `swipe`,
-  `tickets`, `weather`.
-- `kizuna.lock` (no projeto consumidor, não aqui) — hashes + versões do que foi instalado.
+- `template/`, `bundle/`, `plugins/*/shell/` e os comandos `install`, `update`, `sync`, `lock`, `adopt` e
+  `plugin` do CLI. **Não dá para criar projeto novo nem rodar `kizuna update` a partir daqui**: use a `main`.
+- Plugins `search`, `swipe`, `weather` e `account_preferences`: o Alô nunca os instalou no banco.
+- Componentes e funções que nenhuma tela, rota ou teste do Alô alcança (busca pronta, mapa de lugares,
+  turismo, "hoje", landing, swipe, clima, vitrine de anúncios, telas prontas de login).
+
+Continua igual: `sql/` e os plugins instalados (os arquivos do banco não mudaram). Os outros documentos
+ainda podem citar o que saiu. Para trazer algo da `main`, copie os arquivos: um merge vai dar conflito nos
+que foram apagados.
+
+O CLI ficou com `check` (gancho do `npm run dev`), `db` e `token`.
 
 ## Docs
 
-- `docs/comecando/cli.md` — o CLI (`install`/`update`/`sync`/`plugin`/`lock`/`check`/`adopt`/`db`), o `kizuna.lock`, managed/seed/install/merge, regra de bump do `VERSION`.
 - `docs/arquitetura/README.md` — folder layout, `ResourceConfig`/`ScreenConfig` split, context refs.
 - `docs/arquitetura/auth.md` — JWT/session, login/register/logout, `is_root`, RBAC, route protection (proxy).
 - `docs/plugins/README.md` — what a plugin is, the plugins that exist today, how to activate them.

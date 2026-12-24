@@ -18,7 +18,6 @@ mantém projeto ↔ core alinhados.
 | -------------------------------------------------- | ----------------------------------------------------------- |
 | Criar um projeto novo / instalar                   | [Instalação](comecando/README.md)                           |
 | Configurar site, tema, home, clima e wizards       | [Configuração](comecando/configuracao.md)                   |
-| Entender os comandos `install`, `update`, `db`, …  | [CLI](comecando/cli.md)                                     |
 | Entender como as peças se encaixam                 | [Visão geral da arquitetura](arquitetura/README.md)         |
 | Expor uma tabela via API                           | [API & camada de dados](arquitetura/api.md)                 |
 | Sessão, tenant, permissões                         | [Auth & permissões](arquitetura/auth.md)                    |

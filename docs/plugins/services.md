@@ -6,7 +6,7 @@ description: Plugin services — anúncios de serviço, subcategorias, endereço
 
 Domínio marketplace de serviços: o anúncio de um prestador. Versão atual: **1.10.0**
 (`plugins/services/0001` a `0014`). O cadastro usa o [wizard](../interface/wizard.md); a busca
-pública está em [Plugin `search`](search.md).
+pública está em `db/extras/fn_search_ads.sql` do app.
 
 ## Tabelas
 
@@ -173,7 +173,7 @@ anúncios publicados (`active AND status = 'active'`). Não há constraint: linh
 `tags` fora do padrão, continua válida. O índice atende `?|`, `?` e `@>`.
 
 Quem lê: a busca (`fn_search_services(p_tags => ...)`) e os carrosséis por tag (`ServiceTagRail`,
-`tagRails` da tela de detalhe). Detalhes em [search](search.md), seção "Filtro por tag".
+`tagRails` da tela de detalhe). 
 
 {% hint style="warning" %}
 O painel ainda não edita `extras.tags`: hoje elas vêm de importadores (de-para) ou de SQL direto.

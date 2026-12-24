@@ -17,7 +17,6 @@ Guia completo para humanos: `docs/manutencao/documentacao.md`. Esta skill é o p
 | ---------------------------------------------------- | -------------------------------------- |
 | Instalação, atualização, fluxo de projeto            | `comecando/README.md`                  |
 | `kizuna.config.json` (chave nova ou alterada)       | `comecando/configuracao.md`            |
-| Comandos do CLI, `kizuna.lock`, managed/seed/merge   | `comecando/cli.md`                     |
 | Layout do repo, `ResourceConfig` vs `ScreenConfig`   | `arquitetura/README.md`                |
 | PostgREST, rota genérica, hooks de client, erros     | `arquitetura/api.md`                   |
 | Sessão, JWT, tenant, RBAC, proxy                     | `arquitetura/auth.md`                  |

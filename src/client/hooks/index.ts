@@ -13,12 +13,6 @@ export {
   type ResourceSeed,
 } from './resource-seed';
 export {
-  useResourceMap,
-  type ResourceMapEntry,
-  type UseResourceMapResult,
-} from './use-resource-map';
-export { useToggleActive } from './use-toggle-active';
-export {
   useAiDegradation,
   type AiDegradationStatus,
   type UseAiDegradation,

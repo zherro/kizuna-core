@@ -22,7 +22,7 @@ Brasil inteiro como referência; `search_city` marca as que o projeto atende.
 do seletor (cidades marcadas, por nome).
 
 Os ids de `location_state` e `location_city` são os códigos oficiais do IBGE (2 e 7 dígitos). É o
-`cityId` que o seletor guarda e o que vai como `p_city_ibge` para a [busca](search.md).
+`cityId` que o seletor guarda e o que vai como `p_city_ibge` para a busca.
 
 O plugin não traz dados. O projeto semeia as cidades que atende, por exemplo:
 

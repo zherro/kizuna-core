@@ -7,7 +7,18 @@ import {
   pinSponsored,
   sponsoredMaxParam,
 } from './boost-placement';
-import { seededRandom } from '../../client/marketing/sponsored-strip';
+
+// sorteio com semente, para o teste dar sempre o mesmo resultado
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 type Item = { uid: string; sponsor_slot?: number | null };
 const it_ = (uid: string, slot?: number | null): Item => ({ uid, sponsor_slot: slot ?? null });

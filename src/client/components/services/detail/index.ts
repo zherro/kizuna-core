@@ -1,7 +1,4 @@
-export { ServiceDetailPage, type ServiceDetailPageProps } from './service-detail-page';
-export { ServiceDetailDefault } from './service-detail-default';
 export { ServiceDetailCinema, ServiceDetailCinemaSidebar } from './service-detail-cinema';
-export { ServiceDetailLugar, ServiceDetailLugarSidebar } from './service-detail-lugar';
 export { ServiceDetailEvento, ServiceDetailEventoSidebar, eventoHeaderTags } from './service-detail-evento';
 export {
   ServiceDetailNoticia,
@@ -42,10 +39,7 @@ export type {
   ServiceDetailFullPageProps,
   ServiceDetailFullPageComponent,
 } from './service-detail-types';
-export { ServiceLocationSection } from './service-location-section';
-export { AdPhotoMosaic } from './ad-photo-mosaic';
 export { AdShareButton } from './ad-share-button';
-export { RootEditLink } from './root-edit-link';
 export { AdExtraFields } from './ad-extra-fields';
 export { AdDescription } from './ad-description';
 export { ServiceCarousel } from './service-carousel';

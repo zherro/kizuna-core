@@ -50,7 +50,6 @@ base; `nova-tela-screen-engine`, `novo-wizard`, `criar-recurso` e `criar-plugin`
 | Plugins (o que existe, como ativar, criar um novo)                 | `kizuna-core/docs/plugins/README.md` + skill `criar-plugin`                  |
 | Upload de arquivo / imagens                                        | `kizuna-core/docs/servicos/storage.md`                                         |
 | Superfície pública exata do `@kizuna/core` (lista de exports)      | `kizuna-core/STATUS.md`                                               |
-| Setup de um projeto novo do zero                                   | skill `setup-projeto-novo`                                            |
 
 ## Erros que já aconteceram (não repetir)
 
