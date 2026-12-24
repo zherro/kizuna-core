@@ -9,7 +9,6 @@ export function resolvePaths({ cwd = process.cwd(), coreDirOverride, projectDirO
   return {
     coreDir,
     projectDir,
-    templateDir: join(coreDir, 'template'),
     pluginsDir: join(coreDir, 'plugins'),
     lockPath: join(projectDir, 'kizuna.lock'),
     pluginsFilePath: join(projectDir, 'kizuna.plugins.json'),

@@ -8,10 +8,10 @@ import { resolvePaths } from './lib/paths.mjs';
 import { makePrompt } from './lib/prompt.mjs';
 import { ensureAppEncryptionKey } from './lib/dotenv.mjs';
 
-const COMMANDS = ['install', 'update', 'sync', 'check', 'lock', 'adopt', 'db', 'plugin', 'token'];
+const COMMANDS = ['check', 'db', 'token'];
 
 // Flags globais que consomem o próximo token como valor.
-const VALUE_FLAGS = new Set(['--project', '--db-url', '--plugin', '--psql', '--reseed']);
+const VALUE_FLAGS = new Set(['--project', '--db-url', '--plugin', '--psql']);
 
 function parseArgv(argv) {
   const flags = {};
@@ -44,14 +44,8 @@ const USAGE = `kizuna — casca compartilhada do kizuna-core
 uso: kizuna <comando> [opções]
 
 comandos:
-  install            materializa a casca e escreve kizuna.lock
-  update             puxa o core e reaplica a casca
-  sync               empurra edições locais de volta para o template/
-  check              avisa se o core divergiu do lock (nunca falha)
-  lock               marca o core atual como "visto" no kizuna.lock
-  adopt              gera kizuna.lock de um projeto que já tem a casca
+  check              gancho do npm run dev: garante APP_ENCRYPTION_KEY no .env (nunca falha)
   db <install|migrate|run>   instalação / migrations incrementais / .sql avulso (db run db/reseed.sql)
-  plugin <list|add <nome>>
   token service      imprime o JWT de serviço (POSTGREST_SERVICE_TOKEN, só servidor)
 
 opções globais:
@@ -60,16 +54,7 @@ opções globais:
   --psql "<cmd>"     opcional: usa o psql em vez do driver pg (ou env KIZUNA_PSQL); ex.: "docker exec -i pg psql -U myuser"
   --yes              responde "sim" a toda confirmação
   --no-input         falha em vez de perguntar
-  --force            (install) re-materializa TODA a casca por cima do projeto
-  --prune            (install/update) remove arquivos de um layout anterior
-  --reseed <paths>   (update) sobrescreve esses seeds mesmo customizados ("a,b,c")
   --help             esta ajuda
-
-modos do manifesto (template/kizuna.manifest.json):
-  managed            o core é o dono; update reaplica (fast-forward / 3-way)
-  seed               copiado se ausente; segue o template sozinho se não customizado;
-                     customizado só com --reseed "<path>" ou install --force
-  install            copiado só se ausente; NUNCA sobrescrito (artes, sobre/termos/privacidade)
 `;
 
 export default async function main(argv) {
