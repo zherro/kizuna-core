@@ -205,6 +205,11 @@ O CLI ficou com `check` (gancho do `npm run dev`), `db` e `token`.
   clearError }` (+ `EMAIL_CODE_RESEND_KEY`, `EMAIL_CODE_RESEND_SECONDS`, types `UseEmailCode`,
   `UseEmailCodeOptions`) — lógica da confirmação de e-mail por código (espera de reenvio no
   localStorage), sem visual; `EmailVerificationPage` usa, e o app pode desenhar a sua por cima.
+- `@kizuna/core/client/hooks/use-on-demand`: `useOnDemand(importer)` → `[Component | null, load]` — peça
+  baixada só quando a pessoa pede. `load()` devolve `false` se a rede cair (a tela segue de pé e o
+  próximo toque tenta de novo); com `next/dynamic` a mesma queda derruba a página.
+- `@kizuna/core/client/hooks/use-table`: `orderBy: null` não manda ordenação e vale o `defaultOrder` do
+  recurso no servidor (sem valor continua `name`).
 - `@kizuna/core/client/components/content`: `ArticleLayout`, `ArticleHeader` (`formatDateBR`),
   `ArticleBody`, `ArticleCredits`, `FactSheet`, `QuickActions`, `LocationMap`, `DirectionsCard`
   (+ types `ArticleLayoutProps`, `ArticleHeaderProps`, `FactRow`, `QuickAction`, `DirectionsCardProps`).
@@ -238,7 +243,8 @@ O CLI ficou com `check` (gancho do `npm run dev`), `db` e `token`.
   links, `LocationTrigger`, auth actions, theme toggle). Hidden on `/painel`. Labels from
   `useAppPreferences().messages`.
 - `@kizuna/core/client/components/preferences-fab`: `PreferencesFab` — floating theme / accent /
-  language switcher over the `account_preferences` plugin.
+  language switcher over the `account_preferences` plugin. Only the button ships with the page; the
+  menu (`preferences-fab-menu`) is downloaded on the first tap.
 - `@kizuna/core/client/components/login-page` / `register-page`: `LoginPageContent` /
   `RegisterPageContent` are now full working forms (formik + Yup + `useForm`, `POST
 /api/auth/{login,register}`, themed `ui/` components). Props: `redirectTo`, `onLoginSuccess` /

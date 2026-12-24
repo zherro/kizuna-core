@@ -9,7 +9,7 @@ import { Button } from '@kizuna/core/client/components/ui/button';
 import { SearchableSelect } from '@kizuna/core/client/components/ui/searchable-select';
 import { ModalPanel } from '@kizuna/core/client/components/ui-better-soft/overlay/modal-panel';
 import { FormField } from '@kizuna/core/client/components/ui-better-soft/forms/form-field';
-import { useForm } from '@kizuna/core/client';
+import { useForm } from '@kizuna/core/client/hooks/use-form';
 import { useToast } from '@kizuna/core/client/hooks/use-toast';
 import { resolveLucideIcon } from '@kizuna/core/lib/lucide-icon';
 import {

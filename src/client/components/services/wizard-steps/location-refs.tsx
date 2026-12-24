@@ -2,7 +2,7 @@
 
 import { useId } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { ServiceRefPicker } from '../../form-builder';
+import { ServiceRefPicker } from '../../form-builder/service-ref-field';
 import { Input } from '../../ui/input';
 import { Button } from '../../ui/button';
 

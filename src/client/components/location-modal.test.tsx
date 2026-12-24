@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { LocationModal, LocationTrigger } from './location-modal';
+import { LocationModal } from './location-modal';
+import { LocationTrigger } from './location-trigger';
 import { ViewingCityMarker, ViewingCityProvider } from './viewing-city';
 
 const NAMES = [

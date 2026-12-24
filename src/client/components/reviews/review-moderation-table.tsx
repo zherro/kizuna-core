@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import Link from 'next/link';
 import { ChevronRight, MessageSquareText, RotateCw, Search } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { useTable } from '../../hooks';
+import { useTable } from '../../hooks/use-table';
 import { RatingDisplay } from './rating-display';
 import type { ReviewModerationTableConfig, ReviewStatus } from './types';
 

@@ -1,7 +1,9 @@
 'use client';
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { FormRenderer, validate, type FormSchema, type FormValues } from '../form-builder';
+import { FormRenderer } from '../form-builder/FormRenderer';
+import { validate } from '../form-builder/validate';
+import type { FormSchema, FormValues } from '../form-builder/types';
 import { useFormAnswers } from './use-form-answers';
 
 export type DynamicFormStepHandle = {

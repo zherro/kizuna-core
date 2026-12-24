@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Yup from 'yup';
 import { useAuth } from '@kizuna/core/client/providers/auth-provider';
-import { useForm } from '@kizuna/core/client';
+import { useForm } from '@kizuna/core/client/hooks/use-form';
 import { maskCnpj, normalizeCnpj, validateDocument } from '../../../lib/validate-doc';
 import { stripHtml } from '../../../lib/helper/text.helper';
 import { useToast } from '../../hooks/use-toast';

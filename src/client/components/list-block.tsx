@@ -21,11 +21,9 @@ import { Input } from './ui/input';
 import { Switch } from './ui/switch';
 import { EmptyStateCard } from './ui-better-soft/lists/empty-state-card';
 import { GatedCreateLink } from './gated-create-link';
-import { useTable } from '../hooks';
+import { useTable } from '../hooks/use-table';
 import { useResourceOptions } from '../hooks/use-resource-options';
 import { SearchableSelect } from './ui/searchable-select';
-import type { ResourceConfig } from '../../types/resource';
-import { postgrestResources } from '@/lib/server/resources';
 import { cn } from '../../lib/utils';
 import { TONE_BADGE, type ThemeTone } from '../../lib/ui-tone';
 
@@ -308,13 +306,6 @@ function ListSkeleton({ rows }: { rows: number }) {
 }
 
 export function ListBlock({ config }: { config: ListBlockConfig }) {
-  const resourceConfig = (postgrestResources as Record<string, ResourceConfig | undefined>)[
-    config.resource
-  ];
-  if (!resourceConfig) {
-    return <div className="text-red-600">Resource "{config.resource}" not configured</div>;
-  }
-
   const displayConfig = config.displayConfig;
   const Icon = (displayConfig?.icon && ICON_MAP[displayConfig.icon]) || Package;
   const singularName = displayConfig?.singularName || 'Item';
@@ -351,14 +342,26 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
   }, [statusFilter, fixedFilters, selectValues]);
   const hasSelectFilter = Object.values(selectValues).some(Boolean);
 
-  const { items, loading, search, setSearch, page, total, totalPages, goToPage, submitSearch } =
-    useTable({
-      resource: config.resource,
-      pageSize: config.pageSize ?? 10,
-      orderBy: config.orderBy ?? resourceConfig.defaultOrder ?? 'created_at',
-      orderDirection: config.orderDirection ?? 'desc',
-      filters,
-    });
+  const {
+    items,
+    loading,
+    error,
+    search,
+    setSearch,
+    page,
+    total,
+    totalPages,
+    goToPage,
+    submitSearch,
+    refresh,
+  } = useTable({
+    resource: config.resource,
+    pageSize: config.pageSize ?? 10,
+    // Sem coluna na config quem ordena é o servidor (`defaultOrder`): a config do recurso não vem ao navegador.
+    orderBy: config.orderBy ?? null,
+    orderDirection: config.orderDirection ?? 'desc',
+    filters,
+  });
 
   const isUnfiltered = !statusFilter && !search && !hasSelectFilter;
   // Nada cadastrado ainda (sem busca/filtro): a tela vira só o estado vazio — contagem "0 registros"
@@ -464,6 +467,17 @@ export function ListBlock({ config }: { config: ListBlockConfig }) {
         ) : (
           <ListSkeleton rows={Math.min(items.length || 3, 3)} />
         )
+      ) : error && items.length === 0 ? (
+        <EmptyStateCard
+          icon={Icon}
+          title="Não deu para carregar"
+          description={error}
+          action={
+            <Button type="button" variant="outline" onClick={() => void refresh()}>
+              Tentar de novo
+            </Button>
+          }
+        />
       ) : items.length === 0 ? (
         <EmptyStateCard
           icon={Icon}

@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useRef, useState, type ReactNode } from 'react';
 import { Home, LayoutDashboard, LogIn, LogOut, Moon, Sun } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
 import { useHeaderHeightVar } from '../hooks/use-header-height-var';
 import { HIDE_WHEN_IMMERSIVE } from '../hooks/use-immersive-mode';
+import { useOnDemand } from '../hooks/use-on-demand';
 import { useAppPreferences } from '../providers/app-preferences-provider';
 import { useAuth } from '../providers/auth-provider';
 import { Button, buttonVariants } from './ui/button';
@@ -14,7 +16,10 @@ import { CloseButton } from './ui/close-button';
 import { HeaderAvatarLink } from './header-avatar-link';
 import { MobileMenuButton } from './mobile-menu-button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from './ui/sheet';
-import { LocationModal, LocationTrigger } from './location-modal';
+import { LocationTrigger } from './location-trigger';
+
+// A janela de escolher a cidade só é baixada quando a pessoa toca no botão da cidade.
+const importLocationModal = () => import('./location-modal').then((m) => m.LocationModal);
 
 // `icon` takes a rendered element (e.g. `<Search />`), not a component reference — that's what
 // keeps it safe to pass from a Server Component consumer (RootLayout) across the client boundary.
@@ -73,10 +78,18 @@ export function Topbar({
   const headerRef = useRef<HTMLElement>(null);
   useHeaderHeightVar(headerRef);
   const [locationOpen, setLocationOpen] = useState(false);
+  const [LocationModal, loadLocationModal] = useOnDemand(importLocationModal);
   const [menuOpen, setMenuOpen] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
   const { resolvedTheme, setTheme, messages } = useAppPreferences();
   const { user, logout } = useAuth();
+
+  async function openLocation() {
+    setLocationOpen(true);
+    if (await loadLocationModal()) return;
+    setLocationOpen(false);
+    toast.error('Sem conexão. Tente de novo.');
+  }
 
   async function handleLogout() {
     setLogoutLoading(true);
@@ -141,7 +154,7 @@ export function Topbar({
               {actions}
 
               {/* Seletor de cidade visível também no mobile (antes só no desktop/menu). */}
-              <LocationTrigger onClick={() => setLocationOpen(true)} />
+              <LocationTrigger onClick={() => void openLocation()} />
 
               <div className="hidden items-center gap-2 lg:flex">
 
@@ -200,7 +213,9 @@ export function Topbar({
         </div>
       </header>
 
-      <LocationModal open={locationOpen} onClose={() => setLocationOpen(false)} />
+      {LocationModal ? (
+        <LocationModal open={locationOpen} onClose={() => setLocationOpen(false)} />
+      ) : null}
 
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
         <SheetContent side="top" showClose={false} className="flex flex-col p-0">
@@ -240,7 +255,7 @@ export function Topbar({
               <LocationTrigger
                 onClick={() => {
                   setMenuOpen(false);
-                  setLocationOpen(true);
+                  void openLocation();
                 }}
               />
             </div>

@@ -81,7 +81,8 @@ import {
 } from '../ui-better-soft/system-config-section';
 import { RpcTester } from '../rpc-tester';
 import { MobileTabBar } from '../ui-better-soft/mobile-tab-bar';
-import { LocationTrigger, LocationModal } from '../location-modal';
+import { LocationModal } from '../location-modal';
+import { LocationTrigger } from '../location-trigger';
 import { FormBuilderShowcaseDemo } from '../form-builder/showcase-demo';
 import { SearchFilterBlocksDemo } from '../search/filters/showcase-demo';
 import { HomeSearch } from '../home/home-search';

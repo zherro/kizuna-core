@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Topbar, type TopbarNavLink } from './topbar';
-import { TopbarCompact } from './topbar-compact';
+import { TopbarCompact } from './topbar-compact-lazy';
 
 export type KizunaHeaderVariant = 'classic' | 'compact';
 

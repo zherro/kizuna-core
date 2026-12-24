@@ -16,7 +16,8 @@ type UseTableOptions = {
   resource: string;
   endpoint?: string;
   pageSize?: number;
-  orderBy?: string;
+  /** Coluna de ordenação (padrão `name`). `null` = não manda nada e vale o `defaultOrder` do recurso. */
+  orderBy?: string | null;
   orderDirection?: TableOrderDirection;
   filters?: Record<string, string | number | boolean | null | undefined>;
   initialSearch?: string;
@@ -80,7 +81,7 @@ export function useTable<TItem>({
         const query = new URLSearchParams({
           page: String(targetPage),
           pageSize: String(configuredPageSize),
-          orderBy,
+          ...(orderBy ? { orderBy } : {}),
           orderDirection,
         });
 
@@ -106,7 +107,7 @@ export function useTable<TItem>({
             | null) ?? null;
 
         if (!response.ok) {
-          setError(data?.message || 'Nao foi possivel carregar os registros.');
+          setError(data?.message || 'Não foi possível carregar os registros.');
           return;
         }
 
@@ -123,12 +124,13 @@ export function useTable<TItem>({
             ? loadedPage + 1
             : Math.ceil(total / configuredPageSize);
 
+        setError('');
         setItems(loadedItems);
         setPage(loadedPage);
         setTotal(total);
         setTotalPages(totalPages);
       } catch {
-        setError('Erro de conexao com o servidor.');
+        setError('Sem conexão com o servidor.');
       } finally {
         setLoading(false);
       }

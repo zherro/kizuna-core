@@ -7,7 +7,10 @@ import { Button } from './ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Input } from './ui/input';
 import { DynamicField } from './dynamic-field';
-import { useDelete, useForm, useResourceOptions, useTable } from '../hooks';
+import { useDelete } from '../hooks/use-delete';
+import { useForm } from '../hooks/use-form';
+import { useResourceOptions } from '../hooks/use-resource-options';
+import { useTable } from '../hooks/use-table';
 import { formatDateTime } from '../../lib/helper/date.helper';
 import type {
   ResourceScreenConfig,
